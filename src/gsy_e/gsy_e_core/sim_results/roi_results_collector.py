@@ -588,7 +588,9 @@ class RoiResultsCollector:
                 results[uuid] = report.serializable_dict()
             except Exception as ex:  # pylint: disable=broad-except
                 log.exception("RoI appraisal of %s failed.", record.name)
-                results[uuid] = FailedPVRoiReport(str(ex)).serializable_dict()
+                results[uuid] = FailedPVRoiReport(
+                    str(ex), window_days=window_days
+                ).serializable_dict()
         return results
 
     def _pv_report(

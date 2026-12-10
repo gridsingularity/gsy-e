@@ -339,7 +339,25 @@ class TestOneRunMethod:
             _record(collector, grid, SECOND_SLOT, {})
 
         # Then
-        assert _only_result(collector)["unavailable"] == "calculation_failed"
+        result = _only_result(collector)
+        assert result["unavailable"] == "calculation_failed"
+        assert result["window_days"] == pytest.approx(2.0)
+
+    def test_a_failed_result_covers_the_same_window_as_a_good_one(self, grid):
+        # Given
+        collector = RoiResultsCollector()
+        _record(collector, grid, FIRST_SLOT, {})
+        _record(collector, grid, SECOND_SLOT, {})
+        good = _only_result(collector)
+
+        # When
+        with patch.object(RoiResultsCollector, "_pv_report", side_effect=KeyError("boom")):
+            failed = _only_result(collector)
+
+        # Then
+        assert failed["unavailable"] == "calculation_failed"
+        assert failed["window_days"] == good["basis"]["window_days"]
+        assert failed["window_days"] == pytest.approx(2.0)
 
     def test_price_basis_follows_whether_the_supplier_rate_varies(self, grid, monkeypatch):
         # Given
