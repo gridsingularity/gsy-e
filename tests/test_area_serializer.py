@@ -117,7 +117,7 @@ def test_raises_on_strategy_type_that_is_not_a_strategy(strategy_type):
         )
 
 
-@pytest.mark.parametrize("kwargs", [[0.5], "initial_soc"])
+@pytest.mark.parametrize("kwargs", [[0.5], "initial_soc", [], "", 0, False])
 def test_raises_on_strategy_kwargs_that_are_not_an_object(kwargs):
     with pytest.raises(ValueError, match="kwargs should be an object"):
         area_from_string(
@@ -573,6 +573,14 @@ def test_storage_deserialize_args_keeps_the_given_dict():
 
     assert constructor_args == {"losses": {"charging_loss_percent": 0.1}}
     assert deserialized["losses"] == StorageLosses(charging_loss_percent=0.1)
+
+
+def test_storage_deserialize_args_keeps_a_storage_losses_object():
+    losses = StorageLosses(charging_loss_percent=0.1)
+
+    deserialized = StorageStrategy.deserialize_args({"losses": losses})
+
+    assert deserialized["losses"] is losses
 
 
 def _storage_area_json(losses):
