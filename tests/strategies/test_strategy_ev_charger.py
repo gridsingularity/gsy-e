@@ -21,10 +21,12 @@ from unittest.mock import patch
 from math import isclose
 
 import pytest
-from pendulum import DateTime
-from gsy_framework.constants_limits import TIME_ZONE
+from pendulum import DateTime, duration, today
+from gsy_framework.constants_limits import GlobalConfig, TIME_ZONE
 from gsy_framework.enums import EVChargerStatus
 
+from gsy_e.models.area import Area
+from gsy_e.models.config import SimulationConfig
 from gsy_e.models.strategy.ev_charger import (
     EVChargerStrategy,
     EVChargingSession,
@@ -505,3 +507,53 @@ def test_charging_efficiency_applies_losses(area_test1):
     assert isclose(distribution[sessions[0].session_id], 9.5, rel_tol=1e-03)
     expected_energy = 20.0 + 9.5  # started at 20 kWh
     assert isclose(sessions[0].current_energy_kWh, expected_energy, rel_tol=1e-03)
+
+
+@pytest.fixture()
+def global_config_restored_after_test(monkeypatch):
+    for setting in ("sim_duration", "total_ticks", "market_slot_list"):
+        monkeypatch.setattr(
+            GlobalConfig, setting, getattr(GlobalConfig, setting, None), raising=False
+        )
+
+
+@pytest.mark.usefixtures("global_config_restored_after_test")
+def test_ev_charger_cycles_markets_across_idle_and_active_slots():
+    # Given
+    config = SimulationConfig(
+        sim_duration=duration(hours=2),
+        slot_length=duration(minutes=15),
+        tick_length=duration(seconds=15),
+        market_maker_rate=30,
+        start_date=today(tz=TIME_ZONE),
+        external_connection_enabled=False,
+    )
+    strategy = EVChargerStrategy(
+        charging_sessions=[
+            EVChargingSession(config.start_date, duration_minutes=15),
+            EVChargingSession(config.start_date.add(minutes=30), duration_minutes=30),
+            EVChargingSession(config.start_date.add(minutes=90), duration_minutes=15),
+        ]
+    )
+    grid = Area("Grid", children=[Area("EV Charger", strategy=strategy)], config=config)
+    grid.activate()
+
+    # When
+    statuses = []
+    for _ in range(7):
+        grid.cycle_markets()
+        statuses.append(strategy.status)
+        for _ in range(config.ticks_per_slot):
+            grid.tick_and_dispatch()
+            grid.execute_actions_after_tick_event()
+
+    # Then
+    assert statuses == [
+        EVChargerStatus.ACTIVE,
+        EVChargerStatus.IDLE,
+        EVChargerStatus.ACTIVE,
+        EVChargerStatus.ACTIVE,
+        EVChargerStatus.IDLE,
+        EVChargerStatus.IDLE,
+        EVChargerStatus.ACTIVE,
+    ]

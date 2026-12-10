@@ -147,6 +147,10 @@ class EVChargerStrategy(StorageStrategy):
             self._update_profiles_with_default_values()
             self._state.activate(self.simulation_config.slot_length, now)
             self._state.add_default_values_to_state_profiles([now])
+            past_market = self.area.last_past_market
+            if past_market:
+                # The market cycle settles the previous slot, which the charger skipped while idle.
+                self._state.add_default_values_to_state_profiles([past_market.time_slot])
             self.status = EVChargerStatus.ACTIVE
         elif not has_active and self.status == EVChargerStatus.ACTIVE:
             # deactivate charger when no sessions are active
