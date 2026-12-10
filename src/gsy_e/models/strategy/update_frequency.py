@@ -113,7 +113,10 @@ class TemplateStrategyUpdaterBase(TemplateStrategyUpdaterInterface):
 
     def serialize(self):
         """Return dict with configuration parameters."""
-        return {"fit_to_limit": self.fit_to_limit, "update_interval": self.update_interval}
+        return {
+            "fit_to_limit": self.fit_to_limit,
+            "update_interval": int(self.update_interval.total_minutes()),
+        }
 
     def _read_or_rotate_rate_buffer_profiles(self, reconfigure=False) -> None:
         """

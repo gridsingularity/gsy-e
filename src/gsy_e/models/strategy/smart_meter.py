@@ -457,7 +457,7 @@ class SmartMeterStrategy(BidEnabledStrategy, UseMarketMakerMixin):
         if isinstance(update_interval, int):
             return duration(minutes=update_interval)
 
-        return None
+        return update_interval
 
     def _delete_past_state(self):
         if (

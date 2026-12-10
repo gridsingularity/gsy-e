@@ -37,6 +37,11 @@ EVChargerSettings = ConstSettings.EVChargerSettings
 StorageSettings = ConstSettings.StorageSettings
 
 
+def _losses_from_charging_efficiency(charging_efficiency: float) -> StorageLosses:
+    loss_percent = 1.0 - charging_efficiency
+    return StorageLosses(charging_loss_percent=loss_percent, discharging_loss_percent=loss_percent)
+
+
 class EVChargerStrategy(StorageStrategy):
     """Strategy class EV Charger. Similar to StorageStrategy but only during active sessions."""
 
@@ -65,21 +70,17 @@ class EVChargerStrategy(StorageStrategy):
             preferred_charging_power=preferred_charging_power,
         )
 
-        # Convert efficiency to loss percentage for both charging and discharging
-        loss_percent = 1.0 - charging_efficiency
         losses = kwargs.get("losses")
         if not losses:
-            losses = StorageLosses(
-                charging_loss_percent=loss_percent,
-                discharging_loss_percent=loss_percent,
-            )
+            losses = _losses_from_charging_efficiency(charging_efficiency)
             kwargs["losses"] = losses
 
         super().__init__(**kwargs)
 
-        self.grid_integration = grid_integration
+        self.grid_integration = GridIntegrationType(grid_integration)
         self.maximum_power_rating_kW = maximum_power_rating_kW
         self.preferred_charging_power = preferred_charging_power
+        self.charging_efficiency = charging_efficiency
         self.charging_sessions = sorted(charging_sessions, key=lambda s: s.plug_in_time)
         self.status = EVChargerStatus.IDLE
 
@@ -98,6 +99,40 @@ class EVChargerStrategy(StorageStrategy):
             losses=losses,
         )
 
+    def serialize(self):
+        storage_fields = super().serialize()
+        for placeholder_field in (
+            "initial_soc",
+            "min_allowed_soc",
+            "battery_capacity_kWh",
+            "max_abs_battery_power_kW",
+        ):
+            del storage_fields[placeholder_field]
+        if self.state.losses == _losses_from_charging_efficiency(self.charging_efficiency):
+            del storage_fields["losses"]
+        return {
+            **storage_fields,
+            "grid_integration": self.grid_integration.value,
+            "maximum_power_rating_kW": self.maximum_power_rating_kW,
+            "preferred_charging_power": self.preferred_charging_power,
+            "charging_efficiency": self.charging_efficiency,
+            "charging_sessions": [session.serialize() for session in self.charging_sessions],
+        }
+
+    @staticmethod
+    def deserialize_args(constructor_args: Dict) -> Dict:
+        """Convert the JSON values of an EV charger into the types its constructor expects."""
+        constructor_args = StorageStrategy.deserialize_args(constructor_args)
+        if constructor_args.get("charging_sessions"):
+            return {
+                **constructor_args,
+                "charging_sessions": [
+                    EVChargingSession.from_dict(session)
+                    for session in constructor_args["charging_sessions"]
+                ],
+            }
+        return constructor_args
+
     @property
     def state(self) -> EVChargerState:
         return self._state
@@ -112,6 +147,10 @@ class EVChargerStrategy(StorageStrategy):
             self._update_profiles_with_default_values()
             self._state.activate(self.simulation_config.slot_length, now)
             self._state.add_default_values_to_state_profiles([now])
+            past_market = self.area.last_past_market
+            if past_market:
+                # The market cycle settles the previous slot, which the charger skipped while idle.
+                self._state.add_default_values_to_state_profiles([past_market.time_slot])
             self.status = EVChargerStatus.ACTIVE
         elif not has_active and self.status == EVChargerStatus.ACTIVE:
             # deactivate charger when no sessions are active
