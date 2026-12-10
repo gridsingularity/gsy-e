@@ -310,9 +310,9 @@ class RoiResultsCollector:
 
     The owner of a PV is the area that contains it. A PV trade whose buyer is any asset inside
     that area, a battery included, is own use valued at the supplier rate plus the grid fees the
-    buyer would otherwise have paid (D7.3 equation 4a). Any other PV trade is revenue (equation
-    4b). The net bill of each area in its parent market is kept too, so that a shared PV can be
-    appraised against a baseline run without it (D7.3 Section 3.5).
+    buyer would otherwise have paid. Any other PV trade is revenue. The net bill of each area in
+    its parent market is kept too, so that a shared PV can be appraised against a baseline run
+    without it.
 
     Totals are kept for completed slots plus the slot in progress, which a repeated publish of
     the same slot replaces, so they do not grow with the length of the run. The supplier rates
