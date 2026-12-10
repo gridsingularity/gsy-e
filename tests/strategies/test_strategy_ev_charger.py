@@ -16,6 +16,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
+import json
 from unittest.mock import patch
 from math import isclose
 
@@ -387,11 +388,53 @@ def test_ev_charger_state_reports_min_max_soc(area_test1):
     results = strategy.state.get_results_dict(now)
 
     # Then
-    assert results["status"] == EVChargerStatus.ACTIVE
+    assert results["status"] == EVChargerStatus.ACTIVE.value
     assert results["active_sessions_count"] == 3
     assert isclose(results["min_soc_%"], 25.0, rel_tol=1e-03)
     assert isclose(results["max_soc_%"], 75.0, rel_tol=1e-03)
     assert len(results["sessions"]) == 3
+
+
+@pytest.mark.parametrize(
+    "plug_in_offset_hours, expected_status",
+    [(0, EVChargerStatus.ACTIVE), (5, EVChargerStatus.IDLE)],
+)
+def test_ev_charger_results_dict_is_json_serializable(
+    area_test1, plug_in_offset_hours, expected_status
+):
+    # Given
+    now = DateTime.now(tz=TIME_ZONE).start_of("day")
+    strategy = EVChargerStrategy(
+        maximum_power_rating_kW=10.0,
+        charging_sessions=[
+            EVChargingSession(
+                plug_in_time=now.add(hours=plug_in_offset_hours),
+                duration_minutes=120,
+            )
+        ],
+    )
+    strategy.owner = area_test1
+    strategy.area = area_test1
+    strategy.event_activate()
+
+    # When
+    results = json.loads(json.dumps(strategy.state.get_results_dict(now)))
+
+    # Then
+    assert results["status"] == expected_status.value
+
+
+def test_ev_charger_results_dict_without_time_slot_is_json_serializable(area_test1):
+    # Given
+    strategy = EVChargerStrategy(maximum_power_rating_kW=10.0)
+    strategy.owner = area_test1
+    strategy.area = area_test1
+
+    # When
+    results = json.loads(json.dumps(strategy.state.get_results_dict(None)))
+
+    # Then
+    assert results == {"status": EVChargerStatus.IDLE.value}
 
 
 def test_used_storage_aggregates_all_sessions(area_test1):

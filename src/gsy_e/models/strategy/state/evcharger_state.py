@@ -445,14 +445,14 @@ class EVChargerState(StorageState):
         # Handle case when current_time_slot is None (simulation not started or ended)
         if current_time_slot is None:
             return {
-                "status": EVChargerStatus.IDLE,
+                "status": EVChargerStatus.IDLE.value,
             }
 
         active_sessions = self.ev_sessions_manager.get_active_sessions(current_time_slot)
 
         if not active_sessions:
             return {
-                "status": EVChargerStatus.IDLE,
+                "status": EVChargerStatus.IDLE.value,
             }
 
         total_energy = sum(session.current_energy_kWh for session in active_sessions)
@@ -461,7 +461,7 @@ class EVChargerState(StorageState):
         max_soc = max(soc_values)
 
         return {
-            "status": EVChargerStatus.ACTIVE,
+            "status": EVChargerStatus.ACTIVE.value,
             "active_sessions_count": len(active_sessions),
             "total_stored_energy_kWh": total_energy,
             "min_soc_%": min_soc,
