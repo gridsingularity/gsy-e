@@ -117,6 +117,24 @@ def test_raises_on_strategy_type_that_is_not_a_strategy(strategy_type):
         )
 
 
+@pytest.mark.parametrize("kwargs", [[0.5], "initial_soc"])
+def test_raises_on_strategy_kwargs_that_are_not_an_object(kwargs):
+    with pytest.raises(ValueError, match="kwargs should be an object"):
+        area_from_string(
+            json.dumps({"name": "a", "strategy": {"type": "StorageStrategy", "kwargs": kwargs}}),
+            _create_config(),
+        )
+
+
+def test_strategy_with_null_kwargs_loads_the_defaults():
+    recovered = area_from_string(
+        json.dumps({"name": "a", "strategy": {"type": "StorageStrategy", "kwargs": None}}),
+        _create_config(),
+    )
+
+    assert recovered.strategy.initial_soc == ConstSettings.StorageSettings.MIN_ALLOWED_SOC
+
+
 def test_strategy_roundtrip_with_params():
     area = Area("area", [], None, PVStrategy(panel_count=42))
     area_str = area_to_string(area)
@@ -351,12 +369,13 @@ def test_ev_charging_session_requires_plug_in_time():
 )
 def test_ev_charging_session_accepts_stdlib_datetime(plug_in_time, expected_utc):
     session = EVChargingSession.from_dict({"plug_in_time": plug_in_time, "duration_minutes": 60})
-    serialized = EVChargingSession(plug_in_time=plug_in_time, duration_minutes=60).serialize()
+    built_session = EVChargingSession(plug_in_time=plug_in_time, duration_minutes=60)
 
     assert session.plug_in_time == expected_utc
     assert session.plug_in_time.timezone_name == "UTC"
     assert session.end_time == expected_utc.add(minutes=60)
-    assert serialized["plug_in_time"] == "2024-01-30T08:00:00Z"
+    assert built_session.end_time == expected_utc.add(minutes=60)
+    assert built_session.serialize()["plug_in_time"] == "2024-01-30T08:00:00Z"
 
 
 def test_rejects_ev_charging_session_that_is_not_an_object():
@@ -490,6 +509,22 @@ def test_ev_charger_roundtrip_keeps_charging_sessions():
     assert session.battery_capacity_kWh == 40
 
 
+def test_ev_charger_export_leaves_out_the_losses_of_its_charging_efficiency():
+    area = Area(
+        "house", [EVCharger("ev charger", charging_efficiency=0.8, config=_create_config())]
+    )
+    exported = json.loads(area_to_string(area))
+    [charger] = exported["children"]
+    charger["charging_efficiency"] = 0.5
+
+    recovered = area_from_string(json.dumps(exported), _create_config())
+
+    assert "losses" not in charger
+    assert recovered.children[0].strategy.state.losses == StorageLosses(
+        charging_loss_percent=0.5, discharging_loss_percent=0.5
+    )
+
+
 def test_ev_charger_normalises_int_grid_integration():
     area = Area("house", [EVCharger("ev charger", grid_integration=0, config=_create_config())])
 
@@ -507,6 +542,60 @@ def test_ev_charger_deserialize_args_keeps_the_given_dict():
 
     assert constructor_args == {"charging_sessions": [session]}
     assert isinstance(deserialized["charging_sessions"][0], EVChargingSession)
+
+
+def test_area_strategy_keeps_false_kwarg():
+    recovered = area_from_string(
+        json.dumps(
+            {
+                "name": "storage",
+                "strategy": {
+                    "type": "StorageStrategy",
+                    "kwargs": {
+                        "fit_to_limit": False,
+                        "energy_rate_increase_per_update": 1,
+                        "energy_rate_decrease_per_update": 1,
+                    },
+                },
+            }
+        ),
+        _create_config(),
+    )
+
+    assert recovered.strategy.offer_update.fit_to_limit is False
+    assert recovered.strategy.bid_update.fit_to_limit is False
+
+
+def test_storage_deserialize_args_keeps_the_given_dict():
+    constructor_args = {"losses": {"charging_loss_percent": 0.1}}
+
+    deserialized = StorageStrategy.deserialize_args(constructor_args)
+
+    assert constructor_args == {"losses": {"charging_loss_percent": 0.1}}
+    assert deserialized["losses"] == StorageLosses(charging_loss_percent=0.1)
+
+
+def _storage_area_json(losses):
+    return json.dumps(
+        {"name": "house", "children": [{"name": "storage", "type": "Storage", "losses": losses}]}
+    )
+
+
+def test_storage_with_null_loss_field_loads_the_default():
+    recovered = area_from_string(
+        _storage_area_json({"charging_loss_percent": None, "discharging_loss_percent": 0.2}),
+        _create_config(),
+    )
+
+    assert recovered.children[0].strategy.state.losses == StorageLosses(
+        discharging_loss_percent=0.2
+    )
+
+
+@pytest.mark.parametrize("losses", [[0.1], 0.1])
+def test_raises_on_storage_losses_that_are_not_an_object(losses):
+    with pytest.raises(ValueError, match="losses should be an object"):
+        area_from_string(_storage_area_json(losses), _create_config())
 
 
 @pytest.mark.parametrize(
@@ -544,22 +633,28 @@ def test_area_strategy_with_null_kwarg_loads_the_default(strategy_type, null_kwa
     assert read_default(recovered.children[0].strategy)
 
 
+@pytest.mark.parametrize("update_interval", [5, 90])
 @pytest.mark.parametrize("leaf_type", [Storage, EVCharger])
-def test_leaf_roundtrip_keeps_update_interval_and_losses(leaf_type):
+def test_leaf_roundtrip_keeps_update_interval_and_losses(leaf_type, update_interval):
     losses = StorageLosses(
         charging_loss_percent=0.3,
         discharging_loss_percent=0.2,
         self_discharge_per_day_percent=0.01,
     )
     area = Area(
-        "house", [leaf_type("asset", update_interval=5, losses=losses, config=_create_config())]
+        "house",
+        [
+            leaf_type(
+                "asset", update_interval=update_interval, losses=losses, config=_create_config()
+            )
+        ],
     )
 
     recovered = area_from_string(area_to_string(area), _create_config())
 
     strategy = recovered.children[0].strategy
-    assert strategy.bid_update.update_interval == duration(minutes=5)
-    assert strategy.offer_update.update_interval == duration(minutes=5)
+    assert strategy.bid_update.update_interval == duration(minutes=update_interval)
+    assert strategy.offer_update.update_interval == duration(minutes=update_interval)
     assert strategy.state.losses == losses
 
 

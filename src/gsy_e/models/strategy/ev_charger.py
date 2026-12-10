@@ -37,6 +37,11 @@ EVChargerSettings = ConstSettings.EVChargerSettings
 StorageSettings = ConstSettings.StorageSettings
 
 
+def _losses_from_charging_efficiency(charging_efficiency: float) -> StorageLosses:
+    loss_percent = 1.0 - charging_efficiency
+    return StorageLosses(charging_loss_percent=loss_percent, discharging_loss_percent=loss_percent)
+
+
 class EVChargerStrategy(StorageStrategy):
     """Strategy class EV Charger. Similar to StorageStrategy but only during active sessions."""
 
@@ -65,14 +70,9 @@ class EVChargerStrategy(StorageStrategy):
             preferred_charging_power=preferred_charging_power,
         )
 
-        # Convert efficiency to loss percentage for both charging and discharging
-        loss_percent = 1.0 - charging_efficiency
         losses = kwargs.get("losses")
         if not losses:
-            losses = StorageLosses(
-                charging_loss_percent=loss_percent,
-                discharging_loss_percent=loss_percent,
-            )
+            losses = _losses_from_charging_efficiency(charging_efficiency)
             kwargs["losses"] = losses
 
         super().__init__(**kwargs)
@@ -108,6 +108,8 @@ class EVChargerStrategy(StorageStrategy):
             "max_abs_battery_power_kW",
         ):
             del storage_fields[placeholder_field]
+        if self.state.losses == _losses_from_charging_efficiency(self.charging_efficiency):
+            del storage_fields["losses"]
         return {
             **storage_fields,
             "grid_integration": self.grid_integration.value,

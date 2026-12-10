@@ -62,13 +62,13 @@ class EVChargingSession:
     # pylint: disable=too-many-arguments,too-many-positional-arguments
     def __init__(
         self,
-        plug_in_time: DateTime,
+        plug_in_time: datetime,
         duration_minutes: int,
         initial_soc_percent: float = 20.0,
         min_soc_percent: float = 50.0,
         battery_capacity_kWh: float = 100.0,
     ):
-        self.plug_in_time = plug_in_time
+        self.plug_in_time = pendulum.instance(plug_in_time)
         self.duration_minutes = duration_minutes
         self.initial_soc_percent = initial_soc_percent
         self.min_soc_percent = min_soc_percent
@@ -103,9 +103,7 @@ class EVChargingSession:
     def serialize(self) -> Dict:
         """Return the JSON form of the session that from_dict reads back."""
         return {
-            "plug_in_time": pendulum.instance(self.plug_in_time)
-            .in_timezone("UTC")
-            .to_iso8601_string(),
+            "plug_in_time": self.plug_in_time.in_timezone("UTC").to_iso8601_string(),
             "duration_minutes": self.duration_minutes,
             "initial_soc_percent": self.initial_soc_percent,
             "min_soc_percent": self.min_soc_percent,

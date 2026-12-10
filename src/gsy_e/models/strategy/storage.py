@@ -73,9 +73,13 @@ class StorageStrategy(BidEnabledStrategy):
     @staticmethod
     def deserialize_args(constructor_args: Dict) -> Dict:
         """Convert the JSON values of a storage into the types its constructor expects."""
-        if isinstance(constructor_args.get("losses"), dict):
-            return {**constructor_args, "losses": StorageLosses(**constructor_args["losses"])}
-        return constructor_args
+        losses = constructor_args.get("losses")
+        if losses is None or isinstance(losses, StorageLosses):
+            return constructor_args
+        if not isinstance(losses, dict):
+            raise ValueError("Storage losses should be an object.")
+        set_losses = {key: value for key, value in losses.items() if value is not None}
+        return {**constructor_args, "losses": StorageLosses(**set_losses)}
 
     def __init__(  # pylint: disable=too-many-arguments, too-many-locals
         self,
