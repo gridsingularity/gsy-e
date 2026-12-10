@@ -17,6 +17,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
 import json
+import logging
 from datetime import datetime
 
 import pytest
@@ -37,6 +38,7 @@ from gsy_e.models.leaves import (
 from gsy_e.models.strategy.external_strategies.load import LoadHoursExternalStrategy
 from gsy_e.models.strategy.external_strategies.pv import PVExternalStrategy
 from gsy_e.models.strategy.external_strategies.storage import StorageExternalStrategy
+from gsy_e.models.strategy.ev_charger import EVChargerStrategy
 from gsy_e.models.strategy.pv import PVStrategy
 from gsy_e.models.strategy.state.evcharger_state import EVChargingSession
 from gsy_e.models.strategy.smart_meter import SmartMeterStrategy
@@ -102,6 +104,14 @@ def test_area_with_children_roundtrip():
 def test_raises_unknown_class():
     with pytest.raises(ValueError):
         area_from_string("{'name':'broken','strategy':'NonexistentStrategy'}", _create_config())
+
+
+@pytest.mark.parametrize("strategy_type", ["json", "Area"])
+def test_raises_on_strategy_type_that_is_not_a_strategy(strategy_type):
+    with pytest.raises(ValueError, match="not a valid area description"):
+        area_from_string(
+            json.dumps({"name": "a", "strategy": {"type": strategy_type}}), _create_config()
+        )
 
 
 def test_strategy_roundtrip_with_params():
@@ -272,6 +282,134 @@ def test_ev_charger_leaf_deserialization():
     assert default_session.initial_soc_percent == 20.0
     assert default_session.min_soc_percent == 50.0
     assert default_session.battery_capacity_kWh == 100.0
+
+
+def _ev_charger_area_json(charger_fields):
+    return json.dumps(
+        {
+            "name": "house",
+            "children": [{"name": "ev charger", "type": "EVCharger", **charger_fields}],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "plug_in_time",
+    [
+        "2024-01-30T08:00:00Z",
+        "2024-01-30T08:00:00.000Z",
+        "2024-01-30T09:00:00+01:00",
+        "2024-01-30 08:00",
+    ],
+)
+def test_ev_charger_reads_plug_in_time_in_utc(plug_in_time):
+    recovered = area_from_string(
+        _ev_charger_area_json(
+            {"charging_sessions": [{"plug_in_time": plug_in_time, "duration_minutes": 60}]}
+        ),
+        _create_config(),
+    )
+
+    [session] = recovered.children[0].strategy.charging_sessions
+    assert session.plug_in_time == pendulum_datetime(2024, 1, 30, 8)
+    assert session.plug_in_time.timezone_name == "UTC"
+
+
+@pytest.mark.parametrize("plug_in_time", ["not a date", "08:00", "2024-01-30", "now", 1706601600])
+def test_ev_charging_session_rejects_plug_in_time_without_date_and_time(plug_in_time):
+    with pytest.raises(ValueError, match="plug_in_time"):
+        EVChargingSession.from_dict({"plug_in_time": plug_in_time, "duration_minutes": 60})
+
+    with pytest.raises(ValueError):
+        area_from_string(
+            _ev_charger_area_json(
+                {"charging_sessions": [{"plug_in_time": plug_in_time, "duration_minutes": 60}]}
+            ),
+            _create_config(),
+        )
+
+
+def test_rejects_ev_charging_session_that_is_not_an_object():
+    with pytest.raises(ValueError, match="should be an object"):
+        area_from_string(_ev_charger_area_json({"charging_sessions": [None]}), _create_config())
+
+
+@pytest.mark.parametrize(
+    "plug_in_time, exported, expected_utc",
+    [
+        (
+            pendulum_datetime(2024, 1, 30, 8, tz="Europe/Berlin"),
+            "2024-01-30T07:00:00Z",
+            pendulum_datetime(2024, 1, 30, 7),
+        ),
+        (
+            pendulum_datetime(2024, 1, 30, 8, 0, 30),
+            "2024-01-30T08:00:30Z",
+            pendulum_datetime(2024, 1, 30, 8, 0, 30),
+        ),
+    ],
+)
+def test_ev_charging_session_serializes_plug_in_time_in_utc(plug_in_time, exported, expected_utc):
+    session = EVChargingSession(plug_in_time=plug_in_time, duration_minutes=60)
+
+    serialized = session.serialize()
+    recovered = EVChargingSession.from_dict(serialized)
+
+    assert serialized["plug_in_time"] == exported
+    assert recovered.plug_in_time == expected_utc
+
+
+def test_ev_charging_session_drops_unknown_fields(caplog):
+    with caplog.at_level(logging.WARNING):
+        session = EVChargingSession.from_dict(
+            {"uuid": "x", "plug_in_time": "2024-01-30T08:00", "duration_minutes": 60}
+        )
+
+    assert session.plug_in_time == pendulum_datetime(2024, 1, 30, 8)
+    assert session.duration_minutes == 60
+    assert "uuid" in caplog.text
+
+
+def test_ev_charging_session_with_known_fields_logs_nothing(caplog):
+    with caplog.at_level(logging.WARNING):
+        EVChargingSession.from_dict({"plug_in_time": "2024-01-30T08:00", "duration_minutes": 60})
+
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize("charger_fields", [{"charging_sessions": None}, {}])
+def test_ev_charger_without_charging_sessions(charger_fields):
+    recovered = area_from_string(_ev_charger_area_json(charger_fields), _create_config())
+
+    strategy = recovered.children[0].strategy
+    assert strategy.charging_sessions == []
+    assert strategy.grid_integration is GridIntegrationType.UNIDIRECTIONAL
+
+
+def test_area_with_ev_charger_strategy_roundtrip_keeps_charging_sessions():
+    area = Area(
+        "house",
+        [
+            Area(
+                "ev",
+                strategy=EVChargerStrategy(
+                    charging_sessions=[
+                        EVChargingSession(
+                            plug_in_time=pendulum_datetime(2024, 1, 30, 8), duration_minutes=60
+                        )
+                    ]
+                ),
+            )
+        ],
+    )
+
+    recovered = area_from_string(area_to_string(area), _create_config())
+
+    strategy = recovered.children[0].strategy
+    assert isinstance(strategy, EVChargerStrategy)
+    [session] = strategy.charging_sessions
+    assert isinstance(session, EVChargingSession)
+    assert session.plug_in_time == pendulum_datetime(2024, 1, 30, 8)
 
 
 def test_ev_charger_roundtrip_keeps_charging_sessions():
