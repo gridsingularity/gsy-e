@@ -122,10 +122,13 @@ class EVChargerStrategy(StorageStrategy):
         """Convert the JSON values of an EV charger into the types its constructor expects."""
         constructor_args = StorageStrategy.deserialize_args(constructor_args)
         if constructor_args.get("charging_sessions"):
-            constructor_args["charging_sessions"] = [
-                EVChargingSession.from_dict(session)
-                for session in constructor_args["charging_sessions"]
-            ]
+            return {
+                **constructor_args,
+                "charging_sessions": [
+                    EVChargingSession.from_dict(session)
+                    for session in constructor_args["charging_sessions"]
+                ],
+            }
         return constructor_args
 
     @property

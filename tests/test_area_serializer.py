@@ -18,13 +18,14 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from gsy_framework.constants_limits import ConstSettings, GlobalConfig
 from gsy_framework.enums import GridIntegrationType
 from pendulum import datetime as pendulum_datetime, duration, instance
 
+from gsy_e.constants import EV_CHARGER_DEFAULT_CHARGING_EFFICIENCY
 from gsy_e.gsy_e_core.area_serializer import are_all_areas_unique, area_from_string, area_to_string
 from gsy_e.models.area import Area
 from gsy_e.models.config import SimulationConfig
@@ -41,7 +42,9 @@ from gsy_e.models.strategy.external_strategies.storage import StorageExternalStr
 from gsy_e.models.strategy.ev_charger import EVChargerStrategy
 from gsy_e.models.strategy.pv import PVStrategy
 from gsy_e.models.strategy.state.evcharger_state import EVChargingSession
+from gsy_e.models.strategy.state.storage_state import StorageLosses
 from gsy_e.models.strategy.smart_meter import SmartMeterStrategy
+from gsy_e.models.strategy.storage import StorageStrategy
 from gsy_e.models.strategy.forward.pv import ForwardPVStrategy
 from gsy_e.models.strategy.forward.load import ForwardLoadStrategy
 
@@ -315,7 +318,9 @@ def test_ev_charger_reads_plug_in_time_in_utc(plug_in_time):
     assert session.plug_in_time.timezone_name == "UTC"
 
 
-@pytest.mark.parametrize("plug_in_time", ["not a date", "08:00", "2024-01-30", "now", 1706601600])
+@pytest.mark.parametrize(
+    "plug_in_time", ["not a date", "08:00", "2024-01-30", "now", 1706601600, None]
+)
 def test_ev_charging_session_rejects_plug_in_time_without_date_and_time(plug_in_time):
     with pytest.raises(ValueError, match="plug_in_time"):
         EVChargingSession.from_dict({"plug_in_time": plug_in_time, "duration_minutes": 60})
@@ -327,6 +332,31 @@ def test_ev_charging_session_rejects_plug_in_time_without_date_and_time(plug_in_
             ),
             _create_config(),
         )
+
+
+def test_ev_charging_session_requires_plug_in_time():
+    with pytest.raises(ValueError, match="plug_in_time should be set"):
+        EVChargingSession.from_dict({"duration_minutes": 60})
+
+
+@pytest.mark.parametrize(
+    "plug_in_time, expected_utc",
+    [
+        (datetime(2024, 1, 30, 8), pendulum_datetime(2024, 1, 30, 8)),
+        (
+            datetime(2024, 1, 30, 9, tzinfo=timezone(timedelta(hours=1))),
+            pendulum_datetime(2024, 1, 30, 8),
+        ),
+    ],
+)
+def test_ev_charging_session_accepts_stdlib_datetime(plug_in_time, expected_utc):
+    session = EVChargingSession.from_dict({"plug_in_time": plug_in_time, "duration_minutes": 60})
+    serialized = EVChargingSession(plug_in_time=plug_in_time, duration_minutes=60).serialize()
+
+    assert session.plug_in_time == expected_utc
+    assert session.plug_in_time.timezone_name == "UTC"
+    assert session.end_time == expected_utc.add(minutes=60)
+    assert serialized["plug_in_time"] == "2024-01-30T08:00:00Z"
 
 
 def test_rejects_ev_charging_session_that_is_not_an_object():
@@ -467,6 +497,79 @@ def test_ev_charger_normalises_int_grid_integration():
 
     assert area.children[0].strategy.grid_integration is GridIntegrationType.UNIDIRECTIONAL
     assert '"grid_integration": 0' in serialized
+
+
+def test_ev_charger_deserialize_args_keeps_the_given_dict():
+    session = {"plug_in_time": "2024-01-30T08:00", "duration_minutes": 60}
+    constructor_args = {"charging_sessions": [session]}
+
+    deserialized = EVChargerStrategy.deserialize_args(constructor_args)
+
+    assert constructor_args == {"charging_sessions": [session]}
+    assert isinstance(deserialized["charging_sessions"][0], EVChargingSession)
+
+
+@pytest.mark.parametrize(
+    "strategy_type, null_kwarg, read_default",
+    [
+        (
+            "EVChargerStrategy",
+            "charging_efficiency",
+            lambda strategy: strategy.charging_efficiency
+            == EV_CHARGER_DEFAULT_CHARGING_EFFICIENCY,
+        ),
+        (
+            "StorageStrategy",
+            "initial_soc",
+            lambda strategy: strategy.initial_soc == ConstSettings.StorageSettings.MIN_ALLOWED_SOC,
+        ),
+    ],
+)
+def test_area_strategy_with_null_kwarg_loads_the_default(strategy_type, null_kwarg, read_default):
+    recovered = area_from_string(
+        json.dumps(
+            {
+                "name": "house",
+                "children": [
+                    {
+                        "name": "asset",
+                        "strategy": {"type": strategy_type, "kwargs": {null_kwarg: None}},
+                    }
+                ],
+            }
+        ),
+        _create_config(),
+    )
+
+    assert read_default(recovered.children[0].strategy)
+
+
+@pytest.mark.parametrize("leaf_type", [Storage, EVCharger])
+def test_leaf_roundtrip_keeps_update_interval_and_losses(leaf_type):
+    losses = StorageLosses(
+        charging_loss_percent=0.3,
+        discharging_loss_percent=0.2,
+        self_discharge_per_day_percent=0.01,
+    )
+    area = Area(
+        "house", [leaf_type("asset", update_interval=5, losses=losses, config=_create_config())]
+    )
+
+    recovered = area_from_string(area_to_string(area), _create_config())
+
+    strategy = recovered.children[0].strategy
+    assert strategy.bid_update.update_interval == duration(minutes=5)
+    assert strategy.offer_update.update_interval == duration(minutes=5)
+    assert strategy.state.losses == losses
+
+
+def test_area_with_storage_strategy_roundtrip_keeps_losses():
+    losses = StorageLosses(charging_loss_percent=0.3, discharging_loss_percent=0.3)
+    area = Area("house", [Area("storage", strategy=StorageStrategy(losses=losses))])
+
+    recovered = area_from_string(area_to_string(area), _create_config())
+
+    assert recovered.children[0].strategy.state.losses == losses
 
 
 def test_area_does_not_allow_duplicate_subarea_names():

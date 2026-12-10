@@ -17,6 +17,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
 import inspect
+from datetime import datetime
 from logging import getLogger
 from math import isclose
 from typing import Optional, Dict, List
@@ -26,10 +27,7 @@ from pendulum import DateTime, duration
 
 from gsy_framework.constants_limits import ConstSettings, FLOATING_POINT_TOLERANCE
 from gsy_framework.enums import EVChargerStatus
-from gsy_framework.utils import (
-    convert_kW_to_kWh,
-    limit_float_precision,
-)
+from gsy_framework.utils import convert_kW_to_kWh, limit_float_precision
 
 from gsy_e.models.strategy.state.storage_state import (
     StorageState,
@@ -43,6 +41,8 @@ EVChargerSettings = ConstSettings.EVChargerSettings
 
 
 def _parse_plug_in_time(value) -> DateTime:
+    if isinstance(value, datetime):
+        return pendulum.instance(value).in_timezone("UTC")
     error_message = f"plug_in_time {value} is not a date and time."
     # pendulum.parse turns "now" into the wall-clock time of the load.
     if not isinstance(value, str) or value == "now":
@@ -80,7 +80,10 @@ class EVChargingSession:
 
     @classmethod
     def from_dict(cls, session: Dict) -> "EVChargingSession":
-        """Build a session from its JSON form, leaving null fields at their defaults."""
+        """Build a session from its JSON form.
+
+        Null fields keep their defaults and unknown fields are dropped with a warning.
+        """
         if not isinstance(session, dict):
             raise ValueError("An EV charging session should be an object.")
         accepted_keys = inspect.signature(cls).parameters.keys()
@@ -92,14 +95,17 @@ class EVChargingSession:
             for key, value in session.items()
             if key in accepted_keys and value is not None
         }
-        if "plug_in_time" in fields and not isinstance(fields["plug_in_time"], DateTime):
-            fields["plug_in_time"] = _parse_plug_in_time(fields["plug_in_time"])
+        if "plug_in_time" not in fields:
+            raise ValueError("plug_in_time should be set.")
+        fields["plug_in_time"] = _parse_plug_in_time(fields["plug_in_time"])
         return cls(**fields)
 
     def serialize(self) -> Dict:
         """Return the JSON form of the session that from_dict reads back."""
         return {
-            "plug_in_time": self.plug_in_time.in_timezone("UTC").to_iso8601_string(),
+            "plug_in_time": pendulum.instance(self.plug_in_time)
+            .in_timezone("UTC")
+            .to_iso8601_string(),
             "duration_minutes": self.duration_minutes,
             "initial_soc_percent": self.initial_soc_percent,
             "min_soc_percent": self.min_soc_percent,
