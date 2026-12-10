@@ -27,7 +27,8 @@ from gsy_framework.constants_limits import (
     ConstSettings,
     GlobalConfig,
 )
-from gsy_framework.enums import AvailableMarketTypes
+from gsy_framework.enums import AvailableMarketTypes, RandomOrder
+from gsy_framework.exceptions import GSyException
 from gsy_framework.schema.validators import get_schema_validator
 from gsy_framework.sim_results.all_results import ResultsHandler
 from gsy_framework.sim_results.roi.data_classes import RoiBaseline, SimulationFingerprint
@@ -98,7 +99,7 @@ class SimulationEndpointBuffer:
         area,
         should_export_plots,
         roi_baseline=None,
-        roi_fingerprint: SimulationFingerprint = None,
+        roi_fingerprint: Optional[SimulationFingerprint] = None,
     ):
         self.job_id = job_id
         self.result_area_uuids = set()
@@ -161,8 +162,7 @@ class SimulationEndpointBuffer:
             "progress_info": self.simulation_progress,
             "simulation_state": self.simulation_state,
             "hierarchy_self_consumption_percent": self.hierarchy_self_consumption_percent,
-            **({"roi": self.roi_results} if self.roi_results else {}),
-            **({"roi_baseline": self.roi_baseline} if self.roi_baseline else {}),
+            **self._roi_report(),
             **self.results_handler.all_raw_results,
         }
 
@@ -207,6 +207,13 @@ class SimulationEndpointBuffer:
 
         self.validate_results()
 
+    def _roi_report(self) -> Dict:
+        return {
+            name: value
+            for name, value in (("roi", self.roi_results), ("roi_baseline", self.roi_baseline))
+            if value
+        }
+
     def _update_roi_results(self, area: "AreaBase", simulation_status: str) -> None:
         self.roi_results_collector.update(area)
         self._refresh_roi_results(area, simulation_status)
@@ -218,8 +225,10 @@ class SimulationEndpointBuffer:
         """
         slot_length = area.config.slot_length
         days = int((self.roi_results_collector.completed_slots * slot_length).total_days())
-        if simulation_status in ("finished", "stopped") or days > self._roi_days:
-            self.roi_results = self.roi_results_collector.results(slot_length)
+        if simulation_status in ("finished", "stopped", "timed-out") or days > self._roi_days:
+            self.roi_results = self.roi_results_collector.results(
+                slot_length, run_is_complete=simulation_status == "finished"
+            )
             self._roi_days = days
         if simulation_status == "finished":
             self.roi_baseline = self.roi_results_collector.baseline_export(self._roi_fingerprint)
@@ -232,6 +241,13 @@ class SimulationEndpointBuffer:
     def _create_roi_results_collector(
         cls, area: "AreaBase", fingerprint: SimulationFingerprint, roi_baseline
     ) -> RoiResultsCollector:
+        if (
+            ConstSettings.GeneralSettings.EVENT_DISPATCHING_VIA_REDIS
+            and gsy_e.constants.RANDOM_ORDER is RandomOrder.HASH
+        ):
+            raise GSyException(
+                "RoI collection with --random-order hash needs in-process event dispatching"
+            )
         if roi_baseline is None:
             return cls._new_roi_results_collector(None)
         if GlobalConfig.is_canary_network():
@@ -313,8 +329,7 @@ class SimulationEndpointBuffer:
             "simulation_state": self.simulation_state,
             "simulation_raw_data": self.flattened_area_core_stats_dict,
             "configuration_tree": self.area_result_dict,
-            **({"roi": self.roi_results} if self.roi_results else {}),
-            **({"roi_baseline": self.roi_baseline} if self.roi_baseline else {}),
+            **self._roi_report(),
         }
 
     @staticmethod

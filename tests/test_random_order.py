@@ -32,15 +32,21 @@ NAMES = [f"asset {index}" for index in range(12)]
 @pytest.fixture(name="item_hash_order")
 def fixture_item_hash_order(monkeypatch):
     monkeypatch.setattr(gsy_e.constants, "RANDOM_ORDER", RandomOrder.HASH)
-    random_order.set_seed(0)
+    monkeypatch.setattr(random_order, "_seed", 0)
+
+
+@pytest.fixture(name="numpy_stream")
+def fixture_numpy_stream():
+    state = random.get_state()
     yield
-    random_order.set_seed(0)
+    random.set_state(state)
 
 
 def _order(items, salt="salt"):
     return random_order.shuffled(items, salt=lambda: salt, key=str)
 
 
+@pytest.mark.usefixtures("numpy_stream")
 def test_default_order_draws_from_the_numpy_stream_as_before():
     random.seed(3)
     expected = sorted(NAMES, key=lambda _: random.random())
@@ -48,6 +54,7 @@ def test_default_order_draws_from_the_numpy_stream_as_before():
     assert _order(NAMES) == expected
 
 
+@pytest.mark.usefixtures("numpy_stream")
 def test_default_choice_draws_from_the_numpy_stream_as_before():
     random.seed(3)
     expected = random.choice(NAMES)

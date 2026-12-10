@@ -1,18 +1,27 @@
 # pylint: disable=protected-access
 import logging
 from collections import defaultdict
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pendulum
 import pytest
 from gsy_framework.constants_limits import ConstSettings, GlobalConfig
+from gsy_framework.enums import RandomOrder
+from gsy_framework.sim_results.roi.data_classes import PVRoiParameters
+
+import gsy_e.constants
 
 from gsy_e.gsy_e_core.enums import FORWARD_MARKET_TYPES
 from gsy_e.gsy_e_core.sim_results.endpoint_buffer import (
     SimulationEndpointBuffer,
 )
+from gsy_e.gsy_e_core.sim_results.roi_results_collector import RoiResultsCollector
+from gsy_e.gsy_e_core.simulation.results_manager import SimulationResultsManager
 from gsy_e.gsy_e_core.simulation.simulation import Simulation
+from gsy_e.models.area import Area
+from gsy_e.models.strategy.pv import PVStrategy
 
 logger = logging.getLogger(__name__)
 
@@ -656,7 +665,7 @@ def test_roi_results_refresh_once_per_completed_day_and_when_the_run_ends(genera
     endpoint_buffer._populate_core_stats_and_sim_state = MagicMock()
     endpoint_buffer.validate_results = MagicMock()
     collector = MagicMock()
-    collector.results.side_effect = lambda _: {"PV": {"npv": collector.completed_slots}}
+    collector.results.side_effect = lambda *_, **__: {"PV": {"npv": collector.completed_slots}}
     collector.baseline_export.return_value = {"area_bills": {}}
     endpoint_buffer.roi_results_collector = collector
     progress_info = MagicMock(eta=None, elapsed_time=pendulum.duration(), percentage_completed=1)
@@ -679,13 +688,38 @@ def test_roi_results_refresh_once_per_completed_day_and_when_the_run_ends(genera
     assert stopped["roi"] == {"PV": {"npv": 100}}
     assert "roi_baseline" not in stopped
     assert endpoint_buffer.generate_json_report()["roi"] == {"PV": {"npv": 100}}
-    collector.results.assert_called_with(slot_length)
+    collector.results.assert_called_with(slot_length, run_is_complete=False)
+    collector.baseline_export.assert_not_called()
+
+
+def test_a_timed_out_run_refreshes_its_roi_results_without_a_baseline(general_setup):
+    # Given
+    area, slot_length = general_setup
+    area.children = []
+    endpoint_buffer = SimulationEndpointBuffer(
+        job_id="JOB_1", random_seed=41, area=area, should_export_plots=False
+    )
+    endpoint_buffer._populate_core_stats_and_sim_state = MagicMock()
+    endpoint_buffer.validate_results = MagicMock()
+    collector = MagicMock(completed_slots=10)
+    collector.results.return_value = {"PV": {"npv": 10}}
+    endpoint_buffer.roi_results_collector = collector
+    progress_info = MagicMock(eta=None, elapsed_time=pendulum.duration(), percentage_completed=1)
+
+    # When
+    endpoint_buffer.update_stats(area, "timed-out", progress_info, {}, False)
+
+    # Then
+    report = endpoint_buffer._generate_result_report()
+    assert report["roi"] == {"PV": {"npv": 10}}
+    assert "roi_baseline" not in report
+    collector.results.assert_called_with(slot_length, run_is_complete=False)
     collector.baseline_export.assert_not_called()
 
 
 def test_roi_baseline_is_exported_only_when_the_run_finishes(general_setup):
     # Given
-    area, _ = general_setup
+    area, slot_length = general_setup
     area.children = []
     endpoint_buffer = SimulationEndpointBuffer(
         job_id="JOB_1", random_seed=41, area=area, should_export_plots=False
@@ -701,6 +735,9 @@ def test_roi_baseline_is_exported_only_when_the_run_finishes(general_setup):
 
     # Then
     assert endpoint_buffer.generate_json_report()["roi_baseline"] == {"area_bills": {}}
+    endpoint_buffer.roi_results_collector.results.assert_called_with(
+        slot_length, run_is_complete=True
+    )
 
 
 def test_simulation_state_carries_the_roi_totals_through_a_restore():
@@ -726,3 +763,28 @@ def test_simulation_finds_the_collector_of_its_endpoint_buffer():
     assert Simulation._roi_collector.fget(simulation) is None
     simulation._results._endpoint_buffer = MagicMock(roi_results_collector="collector")
     assert Simulation._roi_collector.fget(simulation) == "collector"
+
+
+@pytest.mark.parametrize(
+    "roi_parameters, expected_collector",
+    [(None, type(None)), (PVRoiParameters(), RoiResultsCollector)],
+)
+def test_a_run_builds_a_collector_only_when_a_pv_asks_for_roi(
+    monkeypatch, roi_parameters, expected_collector
+):
+    # Given
+    monkeypatch.setattr(gsy_e.constants, "RANDOM_ORDER", RandomOrder.SHARED)
+    area = Area("Grid", children=[Area("PV", strategy=PVStrategy(roi_parameters=roi_parameters))])
+    results = SimulationResultsManager(
+        export_results_on_finish=False,
+        export_path=None,
+        export_subdir=None,
+        started_from_cli=True,
+        carbon_ratio_file=None,
+    )
+
+    # When
+    results.init_results("job", area, SimpleNamespace(seed=7, roi_baseline=None))
+
+    # Then
+    assert type(results._endpoint_buffer.roi_results_collector) is expected_collector

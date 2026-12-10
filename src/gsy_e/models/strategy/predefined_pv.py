@@ -132,8 +132,8 @@ class PVUserProfileStrategy(PVStrategy):
                            or a dict with arbitrary time data (Dict[str, float])
             panel_count: number of solar panels for this PV plant
             final_selling_rate: lower threshold for the PV sale price
-            capacity_kW: Installed capacity, used only by the RoI results since the profile
-                         sets the energy
+            capacity_kW: Installed capacity of all panels together, used only by the RoI
+                         results since the profile sets the energy
             roi_parameters: Inputs that only the RoI results use, as for PVStrategy
         """
         super().__init__(panel_count=panel_count,

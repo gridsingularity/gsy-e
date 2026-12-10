@@ -20,8 +20,9 @@ import json
 from dataclasses import replace
 
 import pytest
-from gsy_framework.constants_limits import GlobalConfig
+from gsy_framework.constants_limits import ConstSettings, GlobalConfig
 from gsy_framework.enums import ConfigurationType, RandomOrder
+from gsy_framework.exceptions import GSyException
 from gsy_framework.sim_results.roi.data_classes import (
     AreaFingerprint,
     PVRoiParameters,
@@ -33,6 +34,7 @@ from gsy_e.gsy_e_core.sim_results.endpoint_buffer import SimulationEndpointBuffe
 from gsy_e.gsy_e_core.sim_results.roi_results_collector import (
     BASELINE_FILE_NAME,
     RoiBaselineError,
+    RoiResultsCollector,
     load_baseline,
     get_simulation_fingerprint,
     validate_fingerprint,
@@ -169,6 +171,28 @@ class TestLoadBaseline:
         # Then
         assert "does not exist" in str(error.value)
 
+    def test_a_corrupt_baseline_file_stops_the_run(self, tmp_path):
+        # Given
+        (tmp_path / BASELINE_FILE_NAME).write_text("not json")
+
+        # When
+        with pytest.raises(RoiBaselineError) as error:
+            load_baseline(str(tmp_path / BASELINE_FILE_NAME))
+
+        # Then
+        assert "not valid JSON" in str(error.value)
+
+    def test_a_baseline_file_that_is_not_utf8_stops_the_run(self, tmp_path):
+        # Given
+        (tmp_path / BASELINE_FILE_NAME).write_bytes(b"\xff\xfe")
+
+        # When
+        with pytest.raises(RoiBaselineError) as error:
+            load_baseline(str(tmp_path / BASELINE_FILE_NAME))
+
+        # Then
+        assert "not valid JSON" in str(error.value)
+
 
 def test_an_invalid_baseline_stops_the_run_before_its_first_slot(community):
     # Given
@@ -207,3 +231,41 @@ def test_a_canary_network_run_refuses_a_baseline(community, monkeypatch):
 
     # Then
     assert "Canary Network" in str(error.value)
+
+
+def test_redis_event_dispatching_refuses_hash_order(community, monkeypatch):
+    # Given
+    monkeypatch.setattr(ConstSettings.GeneralSettings, "EVENT_DISPATCHING_VIA_REDIS", True)
+
+    # When
+    with pytest.raises(GSyException) as error:
+        SimulationEndpointBuffer(
+            "job",
+            7,
+            community,
+            False,
+            roi_fingerprint=get_simulation_fingerprint(community, 7),
+        )
+
+    # Then
+    assert str(error.value) == (
+        "RoI collection with --random-order hash needs in-process event dispatching"
+    )
+
+
+def test_redis_event_dispatching_with_the_shared_order_still_collects(community, monkeypatch):
+    # Given
+    monkeypatch.setattr(ConstSettings.GeneralSettings, "EVENT_DISPATCHING_VIA_REDIS", True)
+    monkeypatch.setattr(gsy_e.constants, "RANDOM_ORDER", RandomOrder.SHARED)
+
+    # When
+    endpoint_buffer = SimulationEndpointBuffer(
+        "job",
+        7,
+        community,
+        False,
+        roi_fingerprint=get_simulation_fingerprint(community, 7),
+    )
+
+    # Then
+    assert isinstance(endpoint_buffer.roi_results_collector, RoiResultsCollector)

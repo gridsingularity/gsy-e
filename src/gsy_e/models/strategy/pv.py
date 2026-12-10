@@ -18,7 +18,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import traceback
 from logging import getLogger
-from typing import Dict
 
 from gsy_framework.constants_limits import ConstSettings
 from gsy_framework.data_classes import TraderDetails
@@ -74,7 +73,11 @@ class PVStrategy(BidEnabledStrategy, UseMarketMakerMixin):
         """
         super().__init__()
         PVValidator.validate_roi(roi_parameters=roi_parameters)
-        self.roi_parameters = roi_parameters
+        self.roi_parameters = (
+            PVRoiParameters.from_dict(roi_parameters)
+            if isinstance(roi_parameters, dict)
+            else roi_parameters
+        )
         self._energy_params = PVEnergyParameters(panel_count, capacity_kW)
         self.use_market_maker_rate = use_market_maker_rate
         self._init_price_update(
@@ -98,15 +101,6 @@ class PVStrategy(BidEnabledStrategy, UseMarketMakerMixin):
                 else None
             ),
         }
-
-    @staticmethod
-    def deserialize_args(constructor_args: Dict) -> Dict:
-        """Build the RoI parameters from the dict that a serialized setup holds."""
-        if isinstance(constructor_args.get("roi_parameters"), dict):
-            constructor_args["roi_parameters"] = PVRoiParameters.from_dict(
-                constructor_args["roi_parameters"]
-            )
-        return constructor_args
 
     @classmethod
     def _create_settlement_market_strategy(cls):

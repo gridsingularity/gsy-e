@@ -155,7 +155,10 @@ def _read_baseline_file(path: Path) -> Dict:
     if not path.is_file():
         raise RoiBaselineError([f"{path} does not exist"])
     with open(path, encoding="utf-8") as baseline_file:
-        return json.load(baseline_file)
+        try:
+            return json.load(baseline_file)
+        except (json.JSONDecodeError, UnicodeDecodeError) as ex:
+            raise RoiBaselineError([f"{path} is not valid JSON: {ex}"]) from ex
 
 
 def _shown(value) -> str:
@@ -290,7 +293,10 @@ def _trader_uuid(trader) -> str:
 
 
 def _capacity_kWp(strategy: PVStrategy) -> Optional[float]:
-    """Return the installed capacity, which the energy parameters hold per panel."""
+    """Return the installed capacity of all panels together.
+
+    The energy parameters hold it per panel, while a profile PV holds the total.
+    """
     if isinstance(strategy, PVUserProfileStrategy) and strategy.capacity_kW is not None:
         return strategy.capacity_kW
     energy_params = strategy._energy_params  # pylint: disable=protected-access
@@ -309,7 +315,8 @@ class RoiResultsCollector:
     appraised against a baseline run without it (D7.3 Section 3.5).
 
     Totals are kept for completed slots plus the slot in progress, which a repeated publish of
-    the same slot replaces, so memory does not grow with the length of the run.
+    the same slot replaces, so they do not grow with the length of the run. The supplier rates
+    do, by one entry per slot, see `_record_supplier_rate`.
     """
 
     def __init__(self, baseline: Optional[RoiBaseline] = None):
@@ -406,10 +413,10 @@ class RoiResultsCollector:
                 record.slot = self._slot_stats(leaf, record, supplier_rate)
 
     def _record_supplier_rate(self, time_slot: str, rate: float) -> None:
-        """Keep the supplier rate of a slot, or only the first slot of each rate in a realtime
-        Canary Network run, whose state would otherwise grow without end.
+        """Keep the supplier rate of a slot, or each rate only once in a realtime Canary run.
 
-        See `_basis` for what the rates feed.
+        Such a run never ends, so its state would otherwise grow without end. See `_basis` for
+        what the rates feed.
         """
         if (
             GlobalConfig.is_canary_network()
@@ -490,7 +497,6 @@ class RoiResultsCollector:
             restored = self._restored_stats.pop(pv.uuid, None)
             if restored is not None:
                 record.done = restored["done"]
-                record.slot = restored["slot"]
             self._records[pv.uuid] = record
         return self._records[pv.uuid]
 
@@ -527,7 +533,12 @@ class RoiResultsCollector:
         totals = dict(self._done_bills)
         for uuid, bill in self._slot_bills.items():
             totals[uuid] = totals.get(uuid, 0.0) + bill
-        return {self._paths[uuid]: bill for uuid, bill in totals.items() if uuid in self._paths}
+        by_path: Dict[str, float] = {}
+        for uuid, bill in totals.items():
+            if uuid in self._paths:
+                path = self._paths[uuid]
+                by_path[path] = by_path.get(path, 0.0) + bill
+        return by_path
 
     def shared_pv_paths(self, root_area: "Area") -> Set[str]:
         """Return the name paths of every PV that has co-owners."""
@@ -538,15 +549,25 @@ class RoiResultsCollector:
         }
 
     def baseline_export(self, fingerprint: SimulationFingerprint) -> Dict:
-        """Return what a later run needs to use this run as its RoI baseline."""
+        """Return what a later run needs to use this run as its RoI baseline.
+
+        A run whose collection failed returns nothing, so no later run compares with bills that
+        miss a slot.
+        """
+        if self._failure is not None:
+            return {}
         return RoiBaseline(
             fingerprint=fingerprint,
             area_bills=self._bills_by_path(),
             supplier_rates=dict(self._supplier_rates),
         ).serializable_dict()
 
-    def results(self, slot_length: Duration) -> Dict:
-        """Return the serialised RoI result of every PV, keyed by its uuid."""
+    def results(self, slot_length: Duration, run_is_complete: bool = True) -> Dict:
+        """Return the serialised RoI result of every PV, keyed by its uuid.
+
+        The baseline holds whole-run bills, so a shared PV keeps its flagged one-run estimate
+        until the run is complete.
+        """
         window_days = ((self._completed_slots + 1) * slot_length).total_days()
         baseline_paths = (
             set(self._baseline.fingerprint.areas) if self._baseline is not None else None
@@ -558,7 +579,8 @@ class RoiResultsCollector:
                 if self._failure is not None:
                     raise RuntimeError(self._failure)
                 uses_baseline = (
-                    baseline_paths is not None
+                    run_is_complete
+                    and baseline_paths is not None
                     and bool(record.strategy.roi_parameters.ownership_shares)
                     and record.path not in baseline_paths
                 )
@@ -618,12 +640,20 @@ class RoiResultsCollector:
         name: str,
         share: float,
     ) -> PVRoiReport:
+        """Return the result of one co-owner.
+
+        It holds the bill difference of the co-owner plus its share of what the PV earned, both
+        inside and outside the community. When every area of the community is a co-owner, the
+        co-owners add up to the community result.
+        """
         path = record.member_paths[name]
+        internal_earnings = -bills.get(record.path, 0.0) - stats.sales_revenue
+        bill_difference = self._baseline.area_bills.get(path, 0.0) - bills.get(path, 0.0)
         member_inputs = replace(
             inputs,
             ownership_share=share,
             benefit_is_apportioned=True,
-            avoided_purchase=self._baseline.area_bills.get(path, 0.0) - bills.get(path, 0.0),
+            avoided_purchase=bill_difference + share * internal_earnings,
             sales_revenue=share * stats.sales_revenue,
         )
         member_basis = replace(basis, ownership_share=share, member_name=name, member_path=path)

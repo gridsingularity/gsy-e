@@ -413,10 +413,90 @@ class TestTwoRunMethod:
         )
         assert result["members"]["House 1"]["cash_flow"] == pytest.approx(
             _expected_cash_flow(
-                avoided_purchase=0.5 - 0.2, ownership_share=0.6, benefit_is_apportioned=True
+                avoided_purchase=(0.5 - 0.2) + 0.6 * 0.3,
+                ownership_share=0.6,
+                benefit_is_apportioned=True,
+            )
+        )
+        assert result["members"]["House 2"]["cash_flow"] == pytest.approx(
+            _expected_cash_flow(
+                avoided_purchase=(0.3 - 0.1) + 0.4 * 0.3,
+                ownership_share=0.4,
+                benefit_is_apportioned=True,
             )
         )
         assert result["members"]["House 2"]["basis"]["ownership_share"] == 0.4
+
+    def test_members_share_the_outside_sales_of_a_shared_pv(self, community):
+        # Given
+        collector = RoiResultsCollector(_baseline(community))
+        trades = _community_trades()
+        trades["Community"].append(
+            _trade("Community PV", "Community", 0.5, price=10, fee=1, buyer_origin="Outside")
+        )
+
+        # When
+        _record(collector, community, FIRST_SLOT, trades)
+
+        # Then
+        result = _only_result(collector)
+        assert result["members"]["House 1"]["cash_flow"] == pytest.approx(
+            _expected_cash_flow(
+                avoided_purchase=(0.5 - 0.2) + 0.6 * 0.3,
+                sales_revenue=0.6 * 0.09,
+                ownership_share=0.6,
+                benefit_is_apportioned=True,
+            )
+        )
+
+    def test_shared_pv_keeps_the_flagged_estimate_until_the_run_finishes(self, community):
+        # Given
+        collector = RoiResultsCollector(_baseline(community))
+
+        # When
+        _record(collector, community, FIRST_SLOT, _community_trades())
+
+        # Then
+        running = next(iter(collector.results(duration(days=1), run_is_complete=False).values()))
+        assert running["basis"]["baseline_method"] == "analytical"
+        assert "shared_asset_estimate" in running["basis"]["flags"]
+        assert "members" not in running
+        assert _only_result(collector)["basis"]["baseline_method"] == "simulation"
+
+    def test_bills_carry_on_through_a_saved_and_restored_state(self, community):
+        # Given
+        fingerprint = get_simulation_fingerprint(community, 7)
+        straight = RoiResultsCollector()
+        for time_slot in (FIRST_SLOT, SECOND_SLOT, THIRD_SLOT):
+            _record(straight, community, time_slot, _community_trades())
+        saved = RoiResultsCollector()
+        _record(saved, community, FIRST_SLOT, _community_trades())
+        _record(saved, community, SECOND_SLOT, _community_trades())
+        resumed = RoiResultsCollector()
+
+        # When
+        resumed.restore_state(json.loads(json.dumps(saved.get_state())))
+        _record(resumed, community, THIRD_SLOT, _community_trades())
+
+        # Then
+        assert resumed.baseline_export(fingerprint)["area_bills"] == pytest.approx(
+            straight.baseline_export(fingerprint)["area_bills"]
+        )
+
+    def test_bills_of_two_areas_with_one_name_path_add_up(self, community):
+        # Given
+        collector = RoiResultsCollector()
+        _record(collector, community, FIRST_SLOT, _community_trades())
+        state = collector.get_state()
+        state["done_bills"]["Old House 1"] = 0.1
+        state["paths"]["Old House 1"] = "Community/House 1"
+
+        # When
+        collector.restore_state(state)
+
+        # Then
+        export = collector.baseline_export(get_simulation_fingerprint(community, 7))
+        assert export["area_bills"]["Community/House 1"] == pytest.approx(0.2 + 0.1)
 
     def test_a_member_missing_from_the_area_withholds_member_results(self, community):
         # Given
@@ -470,6 +550,18 @@ class TestTwoRunMethod:
         assert export["area_bills"]["Community/House 1"] == pytest.approx(0.2)
         assert export["area_bills"]["Community/Community PV"] == pytest.approx(-0.3)
         assert export["supplier_rates"] == {str(FIRST_SLOT): SUPPLIER_RATE}
+
+    def test_a_failed_collection_exports_no_baseline(self, community):
+        # Given
+        collector = RoiResultsCollector()
+        _record(collector, community, FIRST_SLOT, _community_trades())
+
+        # When
+        with patch.object(RoiResultsCollector, "_area_bills", side_effect=KeyError("boom")):
+            _record(collector, community, SECOND_SLOT, _community_trades())
+
+        # Then
+        assert collector.baseline_export(get_simulation_fingerprint(community, 7)) == {}
 
 
 class TestRoiOptIn:
@@ -539,6 +631,14 @@ class TestPVRoiArguments:
 
         # Then
         assert restored.roi_parameters == parameters
+
+    def test_a_dict_of_roi_parameters_is_stored_as_the_dataclass(self):
+        # When
+        strategy = PVStrategy(roi_parameters={"capital_cost_per_kWp": 1300})
+
+        # Then
+        assert strategy.roi_parameters == PVRoiParameters(1300)
+        assert strategy.serialize()["roi_parameters"] == PVRoiParameters(1300).serializable_dict()
 
     def test_profile_pv_keeps_its_capacity_through_serialisation(self):
         # Given
