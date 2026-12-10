@@ -37,6 +37,7 @@ from gsy_e.gsy_e_core.sim_results.roi_results_collector import (
     RoiResultsCollector,
     get_simulation_fingerprint,
     is_roi_collected,
+    load_baseline,
 )
 from gsy_e.models.area import Area
 from gsy_e.models.strategy.ev_charger import EVChargerStrategy
@@ -57,6 +58,8 @@ SECOND_SLOT = datetime(2026, 6, 15, 12, 15)
 THIRD_SLOT = datetime(2026, 6, 15, 12, 30)
 SUPPLIER_RATE = 30
 GENERATION_KWH = 2.0
+SLOT_LENGTH = duration(minutes=15)
+SLOTS_PER_DAY = 96
 
 
 class _AssetWithoutType:
@@ -187,6 +190,35 @@ def _baseline(community, **changes):
 
 def _only_result(collector):
     return next(iter(collector.results(duration(days=1)).values()))
+
+
+def _record_slots(collector, root, first, count, trades_by_area):
+    for index in range(first, first + count):
+        _record(collector, root, FIRST_SLOT + index * SLOT_LENGTH, trades_by_area)
+
+
+def _running_result(collector):
+    return next(iter(collector.results(SLOT_LENGTH, run_is_complete=False).values()))
+
+
+def _daily_baseline(community):
+    return _baseline(
+        community,
+        area_bills={"Community/House 1": 50.0, "Community/House 2": 30.0},
+        daily_area_bills={
+            "Community/House 1": [0.5 * SLOTS_PER_DAY],
+            "Community/House 2": [0.3 * SLOTS_PER_DAY],
+        },
+    )
+
+
+def _old_state(collector):
+    state = json.loads(json.dumps(collector.get_state()))
+    for key in ("daily_bills", "daily_bills_are_whole", "completed_days", "day_slots"):
+        del state[key]
+    for pv_stats in state["records"].values():
+        del pv_stats["day"]
+    return state
 
 
 class TestOneRunMethod:
@@ -580,6 +612,283 @@ class TestTwoRunMethod:
 
         # Then
         assert collector.baseline_export(get_simulation_fingerprint(community, 7)) == {}
+
+
+class TestDailyComparison:
+
+    def test_a_closed_day_keeps_the_bills_of_its_own_slots(self, community):
+        # Given
+        collector = RoiResultsCollector()
+        _record_slots(collector, community, 0, SLOTS_PER_DAY, _community_trades())
+
+        # When
+        _record_slots(collector, community, SLOTS_PER_DAY, 1, _community_trades())
+
+        # Then
+        export = collector.baseline_export(get_simulation_fingerprint(community, 7))
+        assert export["daily_area_bills"]["Community/House 1"] == pytest.approx(
+            [0.2 * SLOTS_PER_DAY]
+        )
+        assert export["area_bills"]["Community/House 1"] == pytest.approx(
+            0.2 * (SLOTS_PER_DAY + 1)
+        )
+
+    def test_an_area_that_first_trades_on_day_two_has_no_bill_on_day_one(self, community):
+        # Given
+        collector = RoiResultsCollector()
+        _record_slots(collector, community, 0, SLOTS_PER_DAY, {})
+
+        # When
+        _record_slots(collector, community, SLOTS_PER_DAY, SLOTS_PER_DAY + 1, _community_trades())
+
+        # Then
+        export = collector.baseline_export(get_simulation_fingerprint(community, 7))
+        assert export["daily_area_bills"]["Community/House 1"] == pytest.approx(
+            [0.0, 0.2 * SLOTS_PER_DAY]
+        )
+
+    def test_a_realtime_canary_network_run_keeps_no_daily_bills(self, community, monkeypatch):
+        # Given
+        monkeypatch.setattr(GlobalConfig, "CONFIG_TYPE", ConfigurationType.CANARY_NETWORK.value)
+        monkeypatch.setattr(gsy_e.constants, "RUN_IN_REALTIME", True)
+        collector = RoiResultsCollector()
+
+        # When
+        _record_slots(collector, community, 0, SLOTS_PER_DAY + 1, _community_trades())
+
+        # Then
+        assert collector.get_state()["daily_bills"] == {}
+
+    def test_a_shared_pv_is_compared_with_the_baseline_over_the_completed_days(self, community):
+        # Given
+        collector = RoiResultsCollector(_daily_baseline(community))
+
+        # When
+        _record_slots(collector, community, 0, SLOTS_PER_DAY + 1, _community_trades())
+
+        # Then
+        result = _running_result(collector)
+        day = {"window_generation_kWh": SLOTS_PER_DAY * GENERATION_KWH, "window_days": 1.0}
+        assert result["basis"]["baseline_method"] == "simulation"
+        assert result["basis"]["window_days"] == pytest.approx(1.0)
+        assert "shared_asset_estimate" not in result["basis"]["flags"]
+        assert result["cash_flow"] == pytest.approx(
+            _expected_cash_flow(avoided_purchase=SLOTS_PER_DAY * 0.8, **day)
+        )
+        assert result["members"]["House 1"]["cash_flow"] == pytest.approx(
+            _expected_cash_flow(
+                avoided_purchase=SLOTS_PER_DAY * ((0.5 - 0.2) + 0.6 * 0.3),
+                ownership_share=0.6,
+                benefit_is_apportioned=True,
+                **day,
+            )
+        )
+        assert result["members"]["House 2"]["cash_flow"] == pytest.approx(
+            _expected_cash_flow(
+                avoided_purchase=SLOTS_PER_DAY * ((0.3 - 0.1) + 0.4 * 0.3),
+                ownership_share=0.4,
+                benefit_is_apportioned=True,
+                **day,
+            )
+        )
+
+    def test_a_run_that_stops_in_the_middle_of_a_day_is_compared_up_to_its_last_day(
+        self, community
+    ):
+        # Given
+        at_day_end = RoiResultsCollector(_daily_baseline(community))
+        _record_slots(at_day_end, community, 0, SLOTS_PER_DAY + 1, _community_trades())
+        stopped = RoiResultsCollector(_daily_baseline(community))
+        _record_slots(stopped, community, 0, SLOTS_PER_DAY, _community_trades())
+
+        # When
+        more_trades = _community_trades()
+        more_trades["Community"] *= 2
+        _record_slots(stopped, community, SLOTS_PER_DAY, SLOTS_PER_DAY // 2, more_trades)
+
+        # Then
+        assert _running_result(stopped) == _running_result(at_day_end)
+        assert _running_result(stopped)["basis"]["window_days"] == pytest.approx(1.0)
+
+    def test_a_shared_pv_keeps_the_flagged_estimate_before_the_first_day_closes(self, community):
+        # Given
+        collector = RoiResultsCollector(_daily_baseline(community))
+
+        # When
+        _record_slots(collector, community, 0, SLOTS_PER_DAY, _community_trades())
+
+        # Then
+        result = _running_result(collector)
+        assert result["basis"]["baseline_method"] == "analytical"
+        assert "shared_asset_estimate" in result["basis"]["flags"]
+        assert "members" not in result
+
+    def test_a_baseline_without_daily_bills_is_compared_only_when_the_run_finishes(
+        self, community
+    ):
+        # Given
+        collector = RoiResultsCollector(_baseline(community))
+
+        # When
+        _record_slots(collector, community, 0, SLOTS_PER_DAY + 1, _community_trades())
+
+        # Then
+        assert "shared_asset_estimate" in _running_result(collector)["basis"]["flags"]
+        finished = next(iter(collector.results(SLOT_LENGTH).values()))
+        assert finished["basis"]["baseline_method"] == "simulation"
+
+    def test_the_comparison_carries_on_through_a_saved_and_restored_state(self, community):
+        # Given
+        straight = RoiResultsCollector(_daily_baseline(community))
+        _record_slots(straight, community, 0, SLOTS_PER_DAY + 2, _community_trades())
+        saved = RoiResultsCollector(_daily_baseline(community))
+        _record_slots(saved, community, 0, SLOTS_PER_DAY + 1, _community_trades())
+        resumed = RoiResultsCollector(_daily_baseline(community))
+        fingerprint = get_simulation_fingerprint(community, 7)
+
+        # When
+        resumed.restore_state(json.loads(json.dumps(saved.get_state())))
+        _record_slots(resumed, community, SLOTS_PER_DAY + 1, 1, _community_trades())
+
+        # Then
+        assert _running_result(resumed) == _running_result(straight)
+        assert _running_result(resumed)["basis"]["baseline_method"] == "simulation"
+        assert resumed.baseline_export(fingerprint) == straight.baseline_export(fingerprint)
+
+    def test_a_state_saved_before_the_daily_bills_gives_the_estimate_and_no_series(
+        self, community
+    ):
+        # Given
+        saved = RoiResultsCollector(_daily_baseline(community))
+        _record_slots(saved, community, 0, SLOTS_PER_DAY + 1, _community_trades())
+        resumed = RoiResultsCollector(_daily_baseline(community))
+
+        # When
+        resumed.restore_state(_old_state(saved))
+        _record_slots(resumed, community, SLOTS_PER_DAY + 1, 1, _community_trades())
+
+        # Then
+        assert "shared_asset_estimate" in _running_result(resumed)["basis"]["flags"]
+        export = resumed.baseline_export(get_simulation_fingerprint(community, 7))
+        assert "daily_area_bills" not in export
+
+    def test_a_state_without_daily_bills_closes_the_day_that_its_next_slot_ends(self, community):
+        # Given
+        saved = RoiResultsCollector(_daily_baseline(community))
+        _record_slots(saved, community, 0, SLOTS_PER_DAY, _community_trades())
+        resumed = RoiResultsCollector(_daily_baseline(community))
+
+        # When
+        resumed.restore_state(_old_state(saved))
+        _record_slots(resumed, community, SLOTS_PER_DAY, 1, _community_trades())
+
+        # Then
+        result = _running_result(resumed)
+        assert result["basis"]["baseline_method"] == "simulation"
+        assert result["basis"]["window_days"] == pytest.approx(1.0)
+        assert "shared_asset_estimate" not in result["basis"]["flags"]
+
+    def test_a_state_restored_without_daily_bills_and_saved_again_exports_none(self, community):
+        # Given
+        saved = RoiResultsCollector(_daily_baseline(community))
+        _record_slots(saved, community, 0, SLOTS_PER_DAY + 1, _community_trades())
+        first = RoiResultsCollector(_daily_baseline(community))
+        first.restore_state(_old_state(saved))
+        _record_slots(first, community, SLOTS_PER_DAY + 1, SLOTS_PER_DAY, _community_trades())
+        second = RoiResultsCollector(_daily_baseline(community))
+
+        # When
+        second.restore_state(json.loads(json.dumps(first.get_state())))
+        _record_slots(second, community, 2 * SLOTS_PER_DAY + 1, 1, _community_trades())
+
+        # Then
+        export = second.baseline_export(get_simulation_fingerprint(community, 7))
+        assert "daily_area_bills" not in export
+
+    def test_a_baseline_with_fewer_days_than_the_run_gives_the_estimate(self, community):
+        # Given
+        collector = RoiResultsCollector(_daily_baseline(community))
+
+        # When
+        _record_slots(collector, community, 0, 2 * SLOTS_PER_DAY + 1, _community_trades())
+
+        # Then
+        result = _running_result(collector)
+        assert result["basis"]["baseline_method"] == "analytical"
+        assert "shared_asset_estimate" in result["basis"]["flags"]
+
+    def test_a_resume_at_the_last_slot_of_a_day_keeps_the_day_of_the_pv(self, community):
+        # Given
+        straight = RoiResultsCollector(_daily_baseline(community))
+        _record_slots(straight, community, 0, SLOTS_PER_DAY + 2, _community_trades())
+        saved = RoiResultsCollector(_daily_baseline(community))
+        _record_slots(saved, community, 0, SLOTS_PER_DAY, _community_trades())
+        resumed = RoiResultsCollector(_daily_baseline(community))
+
+        # When
+        resumed.restore_state(json.loads(json.dumps(saved.get_state())))
+        _record_slots(resumed, community, SLOTS_PER_DAY, 2, _community_trades())
+
+        # Then
+        assert _running_result(resumed) == _running_result(straight)
+        assert _running_result(resumed)["basis"]["baseline_method"] == "simulation"
+
+    def test_the_second_day_is_compared_with_the_second_day_of_the_baseline(self, community):
+        # Given
+        baseline = _baseline(
+            community,
+            daily_area_bills={
+                "Community/House 1": [0.5 * SLOTS_PER_DAY, 1.0 * SLOTS_PER_DAY],
+                "Community/House 2": [0.3 * SLOTS_PER_DAY, 0.6 * SLOTS_PER_DAY],
+            },
+        )
+        collector = RoiResultsCollector(baseline)
+
+        # When
+        _record_slots(collector, community, 0, 2 * SLOTS_PER_DAY + 1, _community_trades())
+
+        # Then
+        result = _running_result(collector)
+        assert result["basis"]["window_days"] == pytest.approx(2.0)
+        assert result["cash_flow"] == pytest.approx(
+            _expected_cash_flow(
+                avoided_purchase=2 * SLOTS_PER_DAY * 0.8,
+                window_generation_kWh=2 * SLOTS_PER_DAY * GENERATION_KWH,
+                window_days=2.0,
+            )
+        )
+
+    def test_the_price_basis_of_a_day_looks_only_at_the_rates_of_that_day(
+        self, community, monkeypatch
+    ):
+        # Given
+        rates = {FIRST_SLOT + index * SLOT_LENGTH: SUPPLIER_RATE for index in range(SLOTS_PER_DAY)}
+        rates[FIRST_SLOT + SLOTS_PER_DAY * SLOT_LENGTH] = SUPPLIER_RATE + 10
+        monkeypatch.setattr(GlobalConfig, "market_maker_rate", rates)
+        collector = RoiResultsCollector(_daily_baseline(community))
+
+        # When
+        _record_slots(collector, community, 0, SLOTS_PER_DAY + 1, _community_trades())
+
+        # Then
+        assert _running_result(collector)["basis"]["price_basis"] == "scalar"
+        finished = next(iter(collector.results(SLOT_LENGTH).values()))
+        assert finished["basis"]["price_basis"] == "profile"
+
+    def test_a_baseline_without_daily_bills_logs_a_warning(self, community, caplog):
+        # Given
+        old = _baseline(community).serializable_dict()
+        new = _daily_baseline(community).serializable_dict()
+
+        # When
+        with caplog.at_level("WARNING"):
+            load_baseline(new)
+            after_new = caplog.text
+            load_baseline(old)
+
+        # Then
+        assert "no daily bills" not in after_new
+        assert "no daily bills" in caplog.text
 
 
 class TestRoiOptIn:

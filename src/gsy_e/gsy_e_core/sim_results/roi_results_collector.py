@@ -139,9 +139,15 @@ def load_baseline(source: Union[str, Path, Dict]) -> RoiBaseline:
     if not isinstance(source, dict):
         source = _read_baseline_file(Path(source))
     try:
-        return RoiBaseline.from_dict(source)
+        baseline = RoiBaseline.from_dict(source)
     except ValueError as ex:
         raise RoiBaselineError([str(ex)]) from ex
+    if baseline.daily_area_bills is None:
+        log.warning(
+            "The RoI baseline holds no daily bills, so a shared PV gets estimated results "
+            "until the run finishes."
+        )
+    return baseline
 
 
 def _read_baseline_file(path: Path) -> Dict:
@@ -246,10 +252,25 @@ class _PVRecord:
     flags: Set[RoiFlag] = field(default_factory=set)
     done: _PVStats = field(default_factory=_PVStats)
     slot: _PVStats = field(default_factory=_PVStats)
+    day: _PVStats = field(default_factory=_PVStats)
 
     @property
     def total(self) -> _PVStats:
         return self.done + self.slot
+
+
+@dataclass(frozen=True)
+class _Comparison:
+    """Bills of the baseline run and of this run by name path over the same period."""
+
+    baseline_bills: Dict[str, float]
+    bills: Dict[str, float]
+    window_days: float
+    covers_whole_run: bool
+
+
+def _is_realtime_canary_run() -> bool:
+    return GlobalConfig.is_canary_network() and gsy_e.constants.RUN_IN_REALTIME
 
 
 def _leaves(area: "Area") -> Iterator["Area"]:
@@ -316,7 +337,8 @@ class RoiResultsCollector:
 
     Totals are kept for completed slots plus the slot in progress, which a repeated publish of
     the same slot replaces, so they do not grow with the length of the run. The supplier rates
-    do, by one entry per slot, see `_record_supplier_rate`.
+    do, by one entry per slot, see `_record_supplier_rate`. So does the bill of each area at the
+    end of each completed day, which a run with a baseline compares a shared PV with.
     """
 
     def __init__(self, baseline: Optional[RoiBaseline] = None):
@@ -330,6 +352,10 @@ class RoiResultsCollector:
         self._supplier_rates: Dict[str, float] = {}
         self._failure: Optional[str] = None
         self._restored_stats: Dict[str, Dict[str, _PVStats]] = {}
+        self._daily_bills: Dict[str, List[float]] = {}
+        self._completed_days = 0
+        self._day_slots = 0
+        self._series_is_whole = True
 
     @property
     def completed_slots(self) -> int:
@@ -339,7 +365,7 @@ class RoiResultsCollector:
     def get_state(self) -> Dict:
         """Return the totals, so that a resumed run can carry them on."""
         stats = {
-            uuid: {"done": record.done, "slot": record.slot}
+            uuid: {"done": record.done, "slot": record.slot, "day": record.day}
             for uuid, record in self._records.items()
         }
         stats.update(self._restored_stats)
@@ -351,6 +377,10 @@ class RoiResultsCollector:
             "supplier_rates": dict(self._supplier_rates),
             "paths": dict(self._paths),
             "failure": self._failure,
+            "daily_bills": {path: list(days) for path, days in self._daily_bills.items()},
+            "daily_bills_are_whole": self._series_is_whole,
+            "completed_days": self._completed_days,
+            "day_slots": self._day_slots,
             "records": {
                 uuid: {name: asdict(value) for name, value in pv_stats.items()}
                 for uuid, pv_stats in stats.items()
@@ -361,6 +391,9 @@ class RoiResultsCollector:
         """Set back the totals of get_state.
 
         A PV record needs its area, so its totals wait until the next update meets that PV.
+
+        A state without the daily bills restores with none, so the comparison of a shared PV
+        starts at the next day boundary and the run exports no daily bills.
         """
         self._completed_slots = state["completed_slots"]
         self._current_slot = (
@@ -375,9 +408,16 @@ class RoiResultsCollector:
         self._failure = state.get("failure")
         self._records = {}
         self._restored_stats = {
-            uuid: {name: _PVStats(**value) for name, value in pv_stats.items()}
+            uuid: {"day": _PVStats()}
+            | {name: _PVStats(**value) for name, value in pv_stats.items()}
             for uuid, pv_stats in state["records"].items()
         }
+        self._daily_bills = {
+            path: list(days) for path, days in state.get("daily_bills", {}).items()
+        }
+        self._series_is_whole = state.get("daily_bills_are_whole", False)
+        self._completed_days = state.get("completed_days", 0)
+        self._day_slots = state.get("day_slots", 0)
 
     def update(self, root_area: "Area") -> None:
         """Record the current spot market slot, replacing an earlier record of the same slot."""
@@ -396,7 +436,7 @@ class RoiResultsCollector:
         time_slot = root_area.spot_market.time_slot
         if time_slot != self._current_slot:
             if self._current_slot is not None:
-                self._complete_slot()
+                self._complete_slot(root_area.config.slot_length)
             self._current_slot = time_slot
 
         supplier_rate = get_market_maker_rate_from_time_slot(time_slot) or 0.0
@@ -418,15 +458,11 @@ class RoiResultsCollector:
         Such a run never ends, so its state would otherwise grow without end. See `_basis` for
         what the rates feed.
         """
-        if (
-            GlobalConfig.is_canary_network()
-            and gsy_e.constants.RUN_IN_REALTIME
-            and rate in self._supplier_rates.values()
-        ):
+        if _is_realtime_canary_run() and rate in self._supplier_rates.values():
             return
         self._supplier_rates[time_slot] = rate
 
-    def _complete_slot(self) -> None:
+    def _complete_slot(self, slot_length: Duration) -> None:
         self._completed_slots += 1
         for record in self._records.values():
             record.done = record.total
@@ -437,6 +473,27 @@ class RoiResultsCollector:
         for uuid, bill in self._slot_bills.items():
             self._done_bills[uuid] = self._done_bills.get(uuid, 0.0) + bill
         self._slot_bills = {}
+        days = int((self._completed_slots * slot_length).total_days())
+        if days > int(((self._completed_slots - 1) * slot_length).total_days()):
+            self._close_day(days)
+
+    def _close_day(self, days: int) -> None:
+        """Keep the totals and the bills of every area as they stand at the end of the day.
+
+        A realtime Canary Network run never ends and takes no baseline, so it keeps no bills.
+        """
+        for record in self._records.values():
+            record.day = record.done
+        for pv_stats in self._restored_stats.values():
+            pv_stats["day"] = pv_stats["done"]
+        self._completed_days = days
+        self._day_slots = self._completed_slots
+        if _is_realtime_canary_run():
+            return
+        for path, bill in self._by_path(self._done_bills).items():
+            daily_bills = self._daily_bills.setdefault(path, [])
+            daily_bills.extend([0.0] * (days - 1 - len(daily_bills)))
+            daily_bills.append(bill)
 
     @staticmethod
     def _area_bills(areas: List["Area"]) -> Dict[str, float]:
@@ -497,6 +554,7 @@ class RoiResultsCollector:
             restored = self._restored_stats.pop(pv.uuid, None)
             if restored is not None:
                 record.done = restored["done"]
+                record.day = restored["day"]
             self._records[pv.uuid] = record
         return self._records[pv.uuid]
 
@@ -533,6 +591,9 @@ class RoiResultsCollector:
         totals = dict(self._done_bills)
         for uuid, bill in self._slot_bills.items():
             totals[uuid] = totals.get(uuid, 0.0) + bill
+        return self._by_path(totals)
+
+    def _by_path(self, totals: Dict[str, float]) -> Dict[str, float]:
         by_path: Dict[str, float] = {}
         for uuid, bill in totals.items():
             if uuid in self._paths:
@@ -552,7 +613,7 @@ class RoiResultsCollector:
         """Return what a later run needs to use this run as its RoI baseline.
 
         A run whose collection failed returns nothing, so no later run compares with bills that
-        miss a slot.
+        miss a slot. A run resumed from a state without its daily bills exports none.
         """
         if self._failure is not None:
             return {}
@@ -560,31 +621,38 @@ class RoiResultsCollector:
             fingerprint=fingerprint,
             area_bills=self._bills_by_path(),
             supplier_rates=dict(self._supplier_rates),
+            daily_area_bills=(
+                {path: list(days) for path, days in self._daily_bills.items()}
+                if self._series_is_whole
+                else None
+            ),
         ).serializable_dict()
 
     def results(self, slot_length: Duration, run_is_complete: bool = True) -> Dict:
         """Return the serialised RoI result of every PV, keyed by its uuid.
 
-        The baseline holds whole-run bills, so a shared PV keeps its flagged one-run estimate
-        until the run is complete.
+        See `_comparison` for the period a shared PV is compared over.
         """
         window_days = ((self._completed_slots + 1) * slot_length).total_days()
         baseline_paths = (
             set(self._baseline.fingerprint.areas) if self._baseline is not None else None
         )
-        bills = self._bills_by_path() if self._baseline is not None else {}
+        comparison = self._comparison(slot_length, window_days, run_is_complete)
         results = {}
         for uuid, record in self._records.items():
             try:
                 if self._failure is not None:
                     raise RuntimeError(self._failure)
-                uses_baseline = (
-                    run_is_complete
-                    and baseline_paths is not None
+                is_compared = (
+                    comparison is not None
                     and bool(record.strategy.roi_parameters.ownership_shares)
                     and record.path not in baseline_paths
                 )
-                report = self._pv_report(record, window_days, uses_baseline, bills)
+                report = (
+                    self._pv_report(record, comparison.window_days, comparison)
+                    if is_compared
+                    else self._pv_report(record, window_days, None)
+                )
                 results[uuid] = report.serializable_dict()
             except Exception as ex:  # pylint: disable=broad-except
                 log.exception("RoI appraisal of %s failed.", record.name)
@@ -593,11 +661,43 @@ class RoiResultsCollector:
                 ).serializable_dict()
         return results
 
+    def _comparison(
+        self, slot_length: Duration, window_days: float, run_is_complete: bool
+    ) -> Optional[_Comparison]:
+        """Return the bills of both runs over the longest period that the baseline covers.
+
+        The baseline holds no bill for part of a day, so a run that stops in the middle of a day
+        is compared up to the end of its last completed day.
+        """
+        if self._baseline is None:
+            return None
+        if run_is_complete:
+            return _Comparison(
+                baseline_bills=self._baseline.area_bills,
+                bills=self._bills_by_path(),
+                window_days=window_days,
+                covers_whole_run=True,
+            )
+        baseline_daily_bills = self._baseline.daily_area_bills
+        if (
+            baseline_daily_bills is None
+            or self._day_slots == 0
+            or any(len(days) < self._completed_days for days in baseline_daily_bills.values())
+        ):
+            return None
+        day = self._completed_days - 1
+        return _Comparison(
+            baseline_bills={path: days[day] for path, days in baseline_daily_bills.items()},
+            bills={path: days[day] for path, days in self._daily_bills.items()},
+            window_days=(self._day_slots * slot_length).total_days(),
+            covers_whole_run=False,
+        )
+
     def _pv_report(
-        self, record: _PVRecord, window_days: float, uses_baseline: bool, bills: Dict[str, float]
+        self, record: _PVRecord, window_days: float, comparison: Optional[_Comparison]
     ) -> PVRoiReport:
         strategy = record.strategy
-        stats = record.total
+        stats = record.day if comparison and not comparison.covers_whole_run else record.total
         inputs = RoiInputs(
             capacity_kWp=record.capacity_kWp or 0.0,
             capital_cost_per_kWp=strategy.roi_parameters.capital_cost_per_kWp
@@ -610,23 +710,31 @@ class RoiResultsCollector:
             annual_generation_kWh=strategy.roi_parameters.annual_generation_kWh,
         )
         flags = set(record.flags)
-        if uses_baseline:
-            baseline_bills = self._baseline.area_bills
+        if comparison is not None:
             community_benefit = sum(
-                baseline_bills.get(path, 0.0) - bills.get(path, 0.0)
+                comparison.baseline_bills.get(path, 0.0) - comparison.bills.get(path, 0.0)
                 for path in record.community_paths
             )
             inputs = replace(inputs, avoided_purchase=community_benefit - stats.sales_revenue)
         elif strategy.roi_parameters.ownership_shares:
             flags.add(RoiFlag.SHARED_ASSET_ESTIMATE)
 
-        basis = self._basis(record, inputs, flags, uses_baseline)
+        basis = self._basis(record, inputs, flags, comparison is not None)
         report = self._appraise(inputs, basis, stats.own_use_kWh, stats.sold_kWh)
-        if uses_baseline and RoiFlag.MEMBER_RESULTS_WITHHELD not in flags:
+        if comparison is not None and RoiFlag.MEMBER_RESULTS_WITHHELD not in flags:
             report = replace(
                 report,
                 members={
-                    name: self._member_report(record, inputs, stats, basis, bills, name, share)
+                    name: self._member_report(
+                        record,
+                        inputs,
+                        stats,
+                        basis,
+                        comparison.bills,
+                        name,
+                        share,
+                        comparison.baseline_bills,
+                    )
                     for name, share in strategy.roi_parameters.ownership_shares.items()
                 },
             )
@@ -641,6 +749,7 @@ class RoiResultsCollector:
         bills: Dict[str, float],
         name: str,
         share: float,
+        baseline_bills: Dict[str, float],
     ) -> PVRoiReport:
         """Return the result of one co-owner.
 
@@ -650,7 +759,7 @@ class RoiResultsCollector:
         """
         path = record.member_paths[name]
         internal_earnings = -bills.get(record.path, 0.0) - stats.sales_revenue
-        bill_difference = self._baseline.area_bills.get(path, 0.0) - bills.get(path, 0.0)
+        bill_difference = baseline_bills.get(path, 0.0) - bills.get(path, 0.0)
         member_inputs = replace(
             inputs,
             ownership_share=share,
@@ -693,14 +802,15 @@ class RoiResultsCollector:
         if record.strategy.roi_parameters.capital_cost_per_kWp is None:
             assumed.append("capital_cost")
         (assumed if record.capacity_assumed else observed).append("capacity")
-        rates = set(self._supplier_rates.values())
+        window_start = min(self._supplier_rates) if self._supplier_rates else None
+        rates = self._supplier_rates_until(window_start, inputs.window_days)
         return RoiBasis(
             baseline_method=(
                 BaselineMethod.SIMULATION if uses_baseline else BaselineMethod.ANALYTICAL
             ),
             allocation_basis=AllocationBasis.MARKET_CLEARING,
             price_basis=PriceBasis.PROFILE if len(rates) > 1 else PriceBasis.SCALAR,
-            window_start=min(self._supplier_rates) if self._supplier_rates else None,
+            window_start=window_start,
             window_days=inputs.window_days,
             window_is_metered=False,
             ownership_share=inputs.ownership_share,
@@ -714,3 +824,9 @@ class RoiResultsCollector:
             inputs_assumed=assumed,
             flags=list(flags),
         )
+
+    def _supplier_rates_until(self, window_start: Optional[str], window_days: float) -> Set[float]:
+        if window_start is None:
+            return set()
+        window_end = str(pendulum.parse(window_start) + pendulum.duration(days=window_days))
+        return {rate for time_slot, rate in self._supplier_rates.items() if time_slot < window_end}
