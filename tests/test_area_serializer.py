@@ -666,6 +666,28 @@ def test_leaf_roundtrip_keeps_update_interval_and_losses(leaf_type, update_inter
     assert strategy.state.losses == losses
 
 
+def test_smart_meter_with_duration_update_interval_roundtrip():
+    area = Area(
+        "house",
+        [
+            Area(
+                "meter",
+                strategy=SmartMeterStrategy(
+                    smart_meter_profile={0: 100}, update_interval=duration(minutes=5)
+                ),
+            )
+        ],
+    )
+
+    exported = area_to_string(area)
+    recovered = area_from_string(exported, _create_config())
+
+    assert json.loads(exported)["children"][0]["strategy"]["kwargs"]["update_interval"] == 5
+    strategy = recovered.children[0].strategy
+    assert strategy.bid_update.update_interval.seconds == 300
+    assert strategy.offer_update.update_interval.seconds == 300
+
+
 def test_area_with_storage_strategy_roundtrip_keeps_losses():
     losses = StorageLosses(charging_loss_percent=0.3, discharging_loss_percent=0.3)
     area = Area("house", [Area("storage", strategy=StorageStrategy(losses=losses))])
