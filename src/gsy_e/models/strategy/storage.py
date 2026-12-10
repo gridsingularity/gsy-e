@@ -17,9 +17,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
 from collections import namedtuple
+from dataclasses import asdict
 from enum import Enum
 from logging import getLogger
-from typing import Union, Optional
+from typing import Dict, Union, Optional
 
 from gsy_framework.constants_limits import ConstSettings, FLOATING_POINT_TOLERANCE
 from gsy_framework.data_classes import TraderDetails
@@ -64,9 +65,21 @@ class StorageStrategy(BidEnabledStrategy):
             "cap_price_strategy": self.cap_price_strategy,
             "initial_energy_origin": self.state.initial_energy_origin.value,
             "balancing_energy_ratio": self.balancing_energy_ratio,
+            "losses": asdict(self.state.losses),
             **self.bid_update.serialize(),
             **self.offer_update.serialize(),
         }
+
+    @staticmethod
+    def deserialize_args(constructor_args: Dict) -> Dict:
+        """Convert the JSON values of a storage into the types its constructor expects."""
+        losses = constructor_args.get("losses")
+        if losses is None or isinstance(losses, StorageLosses):
+            return constructor_args
+        if not isinstance(losses, dict):
+            raise ValueError("Storage losses should be an object.")
+        set_losses = {key: value for key, value in losses.items() if value is not None}
+        return {**constructor_args, "losses": StorageLosses(**set_losses)}
 
     def __init__(  # pylint: disable=too-many-arguments, too-many-locals
         self,

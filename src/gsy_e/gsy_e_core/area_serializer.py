@@ -131,7 +131,16 @@ def area_to_string(area):
 
 def _instance_from_dict(description):
     try:
-        return globals()[description["type"]](**description.get("kwargs", {}))
+        instance_type = globals()[description["type"]]
+        kwargs = description.get("kwargs")
+        if kwargs is None:
+            kwargs = {}
+        if not isinstance(kwargs, dict):
+            raise ValueError("Strategy kwargs should be an object.")
+        kwargs = {key: value for key, value in kwargs.items() if value is not None}
+        if hasattr(instance_type, "deserialize_args"):
+            kwargs = instance_type.deserialize_args(kwargs)
+        return instance_type(**kwargs)
     except Exception as exception:
         if "type" in description and isinstance(exception, KeyError):
             raise ValueError(f"Unknown class {description['type']}") from exception

@@ -16,9 +16,13 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
+import inspect
+from datetime import datetime
+from logging import getLogger
 from math import isclose
 from typing import Optional, Dict, List
 
+import pendulum
 from pendulum import DateTime, duration
 
 from gsy_framework.constants_limits import ConstSettings, FLOATING_POINT_TOLERANCE
@@ -31,21 +35,40 @@ from gsy_e.models.strategy.state.storage_state import (
     StorageLosses,
 )
 
+log = getLogger(__name__)
+
 EVChargerSettings = ConstSettings.EVChargerSettings
+
+
+def _parse_plug_in_time(value) -> DateTime:
+    if isinstance(value, datetime):
+        return pendulum.instance(value).in_timezone("UTC")
+    error_message = f"plug_in_time {value} is not a date and time."
+    # pendulum.parse turns "now" into the wall-clock time of the load.
+    if not isinstance(value, str) or value == "now":
+        raise ValueError(error_message)
+    try:
+        parsed = pendulum.parse(value, exact=True)
+    except ValueError as error:
+        raise ValueError(error_message) from error
+    if not isinstance(parsed, DateTime):
+        raise ValueError(error_message)
+    return parsed.in_timezone("UTC")
 
 
 class EVChargingSession:
     """Class to represent an EV charging/discharging session."""
 
+    # pylint: disable=too-many-arguments,too-many-positional-arguments
     def __init__(
         self,
-        plug_in_time: str,
+        plug_in_time: datetime,
         duration_minutes: int,
         initial_soc_percent: float = 20.0,
         min_soc_percent: float = 50.0,
         battery_capacity_kWh: float = 100.0,
     ):
-        self.plug_in_time = plug_in_time
+        self.plug_in_time = pendulum.instance(plug_in_time)
         self.duration_minutes = duration_minutes
         self.initial_soc_percent = initial_soc_percent
         self.min_soc_percent = min_soc_percent
@@ -54,6 +77,38 @@ class EVChargingSession:
         # Internal state tracking for the session
         self._current_soc_percent = initial_soc_percent
         self._current_energy_kWh = (initial_soc_percent / 100.0) * battery_capacity_kWh
+
+    @classmethod
+    def from_dict(cls, session: Dict) -> "EVChargingSession":
+        """Build a session from its JSON form.
+
+        Null fields keep their defaults and unknown fields are dropped with a warning.
+        """
+        if not isinstance(session, dict):
+            raise ValueError("An EV charging session should be an object.")
+        accepted_keys = inspect.signature(cls).parameters.keys()
+        unknown_keys = session.keys() - accepted_keys
+        if unknown_keys:
+            log.warning("Dropping unknown EV charging session fields %s", unknown_keys)
+        fields = {
+            key: value
+            for key, value in session.items()
+            if key in accepted_keys and value is not None
+        }
+        if "plug_in_time" not in fields:
+            raise ValueError("plug_in_time should be set.")
+        fields["plug_in_time"] = _parse_plug_in_time(fields["plug_in_time"])
+        return cls(**fields)
+
+    def serialize(self) -> Dict:
+        """Return the JSON form of the session that from_dict reads back."""
+        return {
+            "plug_in_time": self.plug_in_time.in_timezone("UTC").to_iso8601_string(),
+            "duration_minutes": self.duration_minutes,
+            "initial_soc_percent": self.initial_soc_percent,
+            "min_soc_percent": self.min_soc_percent,
+            "battery_capacity_kWh": self.battery_capacity_kWh,
+        }
 
     @property
     def session_id(self) -> str:
@@ -246,6 +301,7 @@ class EVSessionsManager:
 class EVChargerState(StorageState):
     """State for the EV charger asset."""
 
+    # pylint: disable=too-many-positional-arguments
     def __init__(
         self,
         maximum_power_rating_kW: float,
@@ -389,14 +445,14 @@ class EVChargerState(StorageState):
         # Handle case when current_time_slot is None (simulation not started or ended)
         if current_time_slot is None:
             return {
-                "status": EVChargerStatus.IDLE,
+                "status": EVChargerStatus.IDLE.value,
             }
 
         active_sessions = self.ev_sessions_manager.get_active_sessions(current_time_slot)
 
         if not active_sessions:
             return {
-                "status": EVChargerStatus.IDLE,
+                "status": EVChargerStatus.IDLE.value,
             }
 
         total_energy = sum(session.current_energy_kWh for session in active_sessions)
@@ -405,7 +461,7 @@ class EVChargerState(StorageState):
         max_soc = max(soc_values)
 
         return {
-            "status": EVChargerStatus.ACTIVE,
+            "status": EVChargerStatus.ACTIVE.value,
             "active_sessions_count": len(active_sessions),
             "total_stored_energy_kWh": total_energy,
             "min_soc_%": min_soc,
