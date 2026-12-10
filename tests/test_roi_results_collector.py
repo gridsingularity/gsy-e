@@ -16,6 +16,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -27,7 +28,7 @@ from gsy_framework.sim_results.roi.appraisal import calculate_roi
 from gsy_framework.sim_results.roi.data_classes import PVRoiParameters, RoiBaseline, RoiInputs
 from gsy_framework.sim_results.roi.parameters import DEFAULT_PARAMETER_SET
 from gsy_framework.sim_results.roi.serialization import serialize_result
-from gsy_framework.enums import RandomOrder
+from gsy_framework.enums import ConfigurationType, RandomOrder
 from pendulum import datetime, duration
 
 import gsy_e.constants
@@ -53,6 +54,7 @@ from gsy_e.models.strategy.storage import StorageStrategy
 
 FIRST_SLOT = datetime(2026, 6, 15, 12)
 SECOND_SLOT = datetime(2026, 6, 15, 12, 15)
+THIRD_SLOT = datetime(2026, 6, 15, 12, 30)
 SUPPLIER_RATE = 30
 GENERATION_KWH = 2.0
 
@@ -232,6 +234,101 @@ class TestOneRunMethod:
         assert result["basis"]["window_days"] == pytest.approx(2.0)
         assert result["self_consumption_ratio"] == pytest.approx(2.0 / (2 * GENERATION_KWH))
 
+    def test_totals_carry_on_through_a_saved_and_restored_state(self, grid):
+        # Given
+        trades = {"House 1": [_trade("H1 PV", "H1 Load", 1.0, price=20)]}
+        straight = RoiResultsCollector()
+        for time_slot in (FIRST_SLOT, SECOND_SLOT, THIRD_SLOT):
+            _record(straight, grid, time_slot, trades)
+        saved = RoiResultsCollector()
+        _record(saved, grid, FIRST_SLOT, trades)
+        _record(saved, grid, SECOND_SLOT, trades)
+        resumed = RoiResultsCollector()
+
+        # When
+        resumed.restore_state(json.loads(json.dumps(saved.get_state())))
+        _record(resumed, grid, THIRD_SLOT, trades)
+
+        # Then
+        assert resumed.completed_slots == straight.completed_slots == 2
+        assert _only_result(resumed) == _only_result(straight)
+
+    def test_a_save_after_a_restore_and_before_an_update_keeps_the_totals(self, grid):
+        # Given
+        trades = {"House 1": [_trade("H1 PV", "H1 Load", 1.0, price=20)]}
+        saved = RoiResultsCollector()
+        _record(saved, grid, FIRST_SLOT, trades)
+        _record(saved, grid, SECOND_SLOT, trades)
+        state = json.loads(json.dumps(saved.get_state()))
+        resumed = RoiResultsCollector()
+        resumed.restore_state(state)
+
+        # When
+        saved_again = json.loads(json.dumps(resumed.get_state()))
+
+        # Then
+        assert saved_again["records"] == state["records"]
+
+    def test_a_failure_carries_on_through_a_saved_and_restored_state(self, grid):
+        # Given
+        trades = {"House 1": [_trade("H1 PV", "H1 Load", 1.0, price=20)]}
+        saved = RoiResultsCollector()
+        _record(saved, grid, FIRST_SLOT, trades)
+        with patch.object(RoiResultsCollector, "_slot_stats", side_effect=KeyError("boom")):
+            _record(saved, grid, SECOND_SLOT, trades)
+        resumed = RoiResultsCollector()
+
+        # When
+        resumed.restore_state(json.loads(json.dumps(saved.get_state())))
+        _record(resumed, grid, THIRD_SLOT, trades)
+
+        # Then
+        assert _only_result(resumed)["unavailable"] == "calculation_failed"
+
+    @pytest.mark.parametrize("run_in_realtime, expected_slots", [(True, 2), (False, 3)])
+    def test_a_realtime_canary_network_run_keeps_one_slot_per_supplier_rate(
+        self, grid, monkeypatch, run_in_realtime, expected_slots
+    ):
+        # Given
+        monkeypatch.setattr(GlobalConfig, "CONFIG_TYPE", ConfigurationType.CANARY_NETWORK.value)
+        monkeypatch.setattr(gsy_e.constants, "RUN_IN_REALTIME", run_in_realtime)
+        monkeypatch.setattr(
+            GlobalConfig, "market_maker_rate", {FIRST_SLOT: 20, SECOND_SLOT: 20, THIRD_SLOT: 40}
+        )
+        collector = RoiResultsCollector()
+
+        # When
+        for time_slot in (FIRST_SLOT, SECOND_SLOT, THIRD_SLOT):
+            _record(collector, grid, time_slot, {})
+
+        # Then
+        assert len(collector.get_state()["supplier_rates"]) == expected_slots
+        assert _only_result(collector)["basis"]["window_start"] == str(FIRST_SLOT)
+        assert _only_result(collector)["basis"]["price_basis"] == "profile"
+
+    def test_a_realtime_canary_network_run_keeps_one_restored_slot_per_supplier_rate(
+        self, grid, monkeypatch
+    ):
+        # Given
+        monkeypatch.setattr(
+            GlobalConfig, "market_maker_rate", {FIRST_SLOT: 20, SECOND_SLOT: 20, THIRD_SLOT: 40}
+        )
+        past_slots = RoiResultsCollector()
+        for time_slot in (FIRST_SLOT, SECOND_SLOT, THIRD_SLOT):
+            _record(past_slots, grid, time_slot, {})
+        monkeypatch.setattr(GlobalConfig, "CONFIG_TYPE", ConfigurationType.CANARY_NETWORK.value)
+        monkeypatch.setattr(gsy_e.constants, "RUN_IN_REALTIME", True)
+        resumed = RoiResultsCollector()
+
+        # When
+        resumed.restore_state(json.loads(json.dumps(past_slots.get_state())))
+
+        # Then
+        assert resumed.get_state()["supplier_rates"] == {
+            str(FIRST_SLOT): 20,
+            str(THIRD_SLOT): 40,
+        }
+
     def test_a_failure_gives_an_unavailable_result_instead_of_failing_the_run(self, grid):
         # Given
         collector = RoiResultsCollector()
@@ -354,9 +451,12 @@ class TestTwoRunMethod:
         baseline = _baseline(community, supplier_rates={str(FIRST_SLOT): SUPPLIER_RATE + 1})
         collector = RoiResultsCollector(baseline)
 
-        # When / Then
-        with pytest.raises(RoiBaselineError, match="supplier rate"):
+        # When
+        with pytest.raises(RoiBaselineError) as error:
             _record(collector, community, FIRST_SLOT, {})
+
+        # Then
+        assert "supplier rate" in str(error.value)
 
     def test_baseline_export_holds_bills_by_name_path(self, community):
         # Given
@@ -402,8 +502,11 @@ class TestRoiOptIn:
         if not has_roi_parameters:
             community.children[2].strategy.roi_parameters = None
 
-        # When / Then
-        assert is_roi_collected(community, roi_baseline) is expected
+        # When
+        collected = is_roi_collected(community, roi_baseline)
+
+        # Then
+        assert collected is expected
 
 
 class TestPVRoiArguments:
@@ -419,9 +522,12 @@ class TestPVRoiArguments:
         ],
     )
     def test_invalid_inputs_stop_the_pv_from_being_built(self, arguments):
-        # When / Then
-        with pytest.raises(GSyDeviceException):
+        # When
+        with pytest.raises(GSyDeviceException) as error:
             PVStrategy(roi_parameters=PVRoiParameters(**arguments))
+
+        # Then
+        assert "misconfiguration" in str(error.value)
 
     def test_a_serialized_pv_keeps_its_roi_parameters(self):
         # Given

@@ -400,7 +400,15 @@ class Simulation:
                 if self._time.slot_length_realtime
                 else 0
             ),
+            **(
+                {"roi": self._roi_collector.get_state()} if self._roi_collector is not None else {}
+            ),
         }
+
+    @property
+    def _roi_collector(self):
+        # pylint: disable=protected-access
+        return getattr(self._results._endpoint_buffer, "roi_results_collector", None)
 
     def _restore_area_state(self, area: "Area", saved_area_state: dict) -> None:
         if area.uuid not in saved_area_state:
@@ -430,6 +438,8 @@ class Simulation:
         self._time.paused_time = saved_state["paused_time"]
         self.progress_info.current_slot_number = saved_state["slot_number"]
         self._time.slot_length_realtime = duration(seconds=saved_state["slot_length_realtime_s"])
+        if "roi" in saved_state and self._roi_collector is not None:
+            self._roi_collector.restore_state(saved_state["roi"])
 
     @staticmethod
     def _compute_memory_info():

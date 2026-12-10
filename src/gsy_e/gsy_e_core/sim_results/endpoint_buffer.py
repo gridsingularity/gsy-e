@@ -19,7 +19,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import logging
 from collections import defaultdict
 from math import isclose
-from typing import TYPE_CHECKING, Dict, Iterable, List
+from typing import TYPE_CHECKING, Dict, Iterable, List, Optional
 
 from gsy_framework.constants_limits import (
     DATE_TIME_FORMAT,
@@ -30,7 +30,7 @@ from gsy_framework.constants_limits import (
 from gsy_framework.enums import AvailableMarketTypes
 from gsy_framework.schema.validators import get_schema_validator
 from gsy_framework.sim_results.all_results import ResultsHandler
-from gsy_framework.sim_results.roi.data_classes import SimulationFingerprint
+from gsy_framework.sim_results.roi.data_classes import RoiBaseline, SimulationFingerprint
 from gsy_framework.utils import get_json_dict_memory_allocation_size
 from pendulum import DateTime
 
@@ -126,6 +126,7 @@ class SimulationEndpointBuffer:
         )
         self.roi_results: Dict = {}
         self.roi_baseline: Dict = {}
+        self._roi_days = 0
         self.simulation_state = {"general": {}, "areas": {}}
 
         if (
@@ -181,12 +182,7 @@ class SimulationEndpointBuffer:
         self.simulation_state["general"] = sim_state
         self._populate_core_stats_and_sim_state(area)
         if self.roi_results_collector is not None:
-            self.roi_results_collector.update(area)
-            if simulation_status == "finished":
-                self.roi_results = self.roi_results_collector.results(area.config.slot_length)
-                self.roi_baseline = self.roi_results_collector.baseline_export(
-                    self._roi_fingerprint
-                )
+            self._update_roi_results(area, simulation_status)
         self.simulation_progress = {
             "eta_seconds": progress_info.eta.seconds if progress_info.eta else None,
             "elapsed_time_seconds": progress_info.elapsed_time.seconds,
@@ -211,14 +207,37 @@ class SimulationEndpointBuffer:
 
         self.validate_results()
 
+    def _update_roi_results(self, area: "AreaBase", simulation_status: str) -> None:
+        self.roi_results_collector.update(area)
+        self._refresh_roi_results(area, simulation_status)
+
+    def _refresh_roi_results(self, area: "AreaBase", simulation_status: str) -> None:
+        """Appraise again once per completed simulated day, and when the run ends.
+
+        A Canary Network run never finishes, so its daily results are the only ones it gets.
+        """
+        slot_length = area.config.slot_length
+        days = int((self.roi_results_collector.completed_slots * slot_length).total_days())
+        if simulation_status in ("finished", "stopped") or days > self._roi_days:
+            self.roi_results = self.roi_results_collector.results(slot_length)
+            self._roi_days = days
+        if simulation_status == "finished":
+            self.roi_baseline = self.roi_results_collector.baseline_export(self._roi_fingerprint)
+
     @staticmethod
+    def _new_roi_results_collector(baseline: Optional[RoiBaseline]) -> RoiResultsCollector:
+        return RoiResultsCollector(baseline)
+
+    @classmethod
     def _create_roi_results_collector(
-        area: "AreaBase", fingerprint: SimulationFingerprint, roi_baseline
+        cls, area: "AreaBase", fingerprint: SimulationFingerprint, roi_baseline
     ) -> RoiResultsCollector:
         if roi_baseline is None:
-            return RoiResultsCollector()
+            return cls._new_roi_results_collector(None)
+        if GlobalConfig.is_canary_network():
+            raise RoiBaselineError(["a Canary Network run takes no RoI baseline"])
         baseline = load_baseline(roi_baseline)
-        collector = RoiResultsCollector(baseline)
+        collector = cls._new_roi_results_collector(baseline)
         problems = validate_fingerprint(baseline, fingerprint, collector.shared_pv_paths(area))
         if problems:
             raise RoiBaselineError(problems)

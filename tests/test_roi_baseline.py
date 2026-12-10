@@ -20,7 +20,8 @@ import json
 from dataclasses import replace
 
 import pytest
-from gsy_framework.enums import RandomOrder
+from gsy_framework.constants_limits import GlobalConfig
+from gsy_framework.enums import ConfigurationType, RandomOrder
 from gsy_framework.sim_results.roi.data_classes import (
     AreaFingerprint,
     PVRoiParameters,
@@ -142,30 +143,39 @@ class TestLoadBaseline:
         nested.mkdir(parents=True)
         (nested / BASELINE_FILE_NAME).write_text(json.dumps(baseline.serializable_dict()))
 
-        # When / Then
-        assert load_baseline(str(tmp_path)) == baseline
+        # When
+        loaded = load_baseline(str(tmp_path))
+
+        # Then
+        assert loaded == baseline
 
     def test_a_malformed_baseline_names_the_key(self, community):
         # Given
         baseline = _baseline_of(community).serializable_dict()
         del baseline["area_bills"]
 
-        # When / Then
-        with pytest.raises(RoiBaselineError, match="area_bills is missing"):
+        # When
+        with pytest.raises(RoiBaselineError) as error:
             load_baseline(baseline)
 
+        # Then
+        assert "area_bills is missing" in str(error.value)
+
     def test_a_missing_baseline_stops_the_run(self, tmp_path):
-        # When / Then
-        with pytest.raises(RoiBaselineError):
+        # When
+        with pytest.raises(RoiBaselineError) as error:
             load_baseline(str(tmp_path / "missing.json"))
+
+        # Then
+        assert "does not exist" in str(error.value)
 
 
 def test_an_invalid_baseline_stops_the_run_before_its_first_slot(community):
     # Given
     baseline = _baseline_of(community, seed=1)
 
-    # When / Then
-    with pytest.raises(RoiBaselineError, match="seed"):
+    # When
+    with pytest.raises(RoiBaselineError) as error:
         SimulationEndpointBuffer(
             "job",
             7,
@@ -174,3 +184,26 @@ def test_an_invalid_baseline_stops_the_run_before_its_first_slot(community):
             roi_baseline=baseline.serializable_dict(),
             roi_fingerprint=get_simulation_fingerprint(community, 7),
         )
+
+    # Then
+    assert "seed" in str(error.value)
+
+
+def test_a_canary_network_run_refuses_a_baseline(community, monkeypatch):
+    # Given
+    baseline = _baseline_of(community)
+    monkeypatch.setattr(GlobalConfig, "CONFIG_TYPE", ConfigurationType.CANARY_NETWORK.value)
+
+    # When
+    with pytest.raises(RoiBaselineError) as error:
+        SimulationEndpointBuffer(
+            "job",
+            7,
+            community,
+            False,
+            roi_baseline=baseline.serializable_dict(),
+            roi_fingerprint=get_simulation_fingerprint(community, 7),
+        )
+
+    # Then
+    assert "Canary Network" in str(error.value)

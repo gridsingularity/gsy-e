@@ -19,13 +19,13 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import hashlib
 import json
 import logging
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from enum import Enum
 from math import isclose
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, Iterable, Iterator, List, Optional, Set, Union
 
-from gsy_framework.constants_limits import ConstSettings
+from gsy_framework.constants_limits import ConstSettings, GlobalConfig
 from gsy_framework.enums import RandomOrder
 from gsy_framework.exceptions import GSyException
 from gsy_framework.sim_results.roi.appraisal import calculate_roi
@@ -48,6 +48,7 @@ from gsy_framework.sim_results.roi.parameters import (
 )
 from gsy_framework.sim_results.roi.range import calculate_range
 from gsy_framework.sim_results.roi.report import FailedPVRoiReport, PVRoiReport, RoiBasis
+import pendulum
 from pendulum import DateTime, Duration
 
 import gsy_e.constants
@@ -304,7 +305,7 @@ class RoiResultsCollector:
     The owner of a PV is the area that contains it. A PV trade whose buyer is any asset inside
     that area, a battery included, is own use valued at the supplier rate plus the grid fees the
     buyer would otherwise have paid (D7.3 equation 4a). Any other PV trade is revenue (equation
-    4b). Each area's net bill in its parent market is kept too, so that a shared PV can be
+    4b). The net bill of each area in its parent market is kept too, so that a shared PV can be
     appraised against a baseline run without it (D7.3 Section 3.5).
 
     Totals are kept for completed slots plus the slot in progress, which a repeated publish of
@@ -321,6 +322,55 @@ class RoiResultsCollector:
         self._slot_bills: Dict[str, float] = {}
         self._supplier_rates: Dict[str, float] = {}
         self._failure: Optional[str] = None
+        self._restored_stats: Dict[str, Dict[str, _PVStats]] = {}
+
+    @property
+    def completed_slots(self) -> int:
+        """Return how many slots the totals cover, not counting the slot in progress."""
+        return self._completed_slots
+
+    def get_state(self) -> Dict:
+        """Return the totals, so that a resumed run can carry them on."""
+        stats = {
+            uuid: {"done": record.done, "slot": record.slot}
+            for uuid, record in self._records.items()
+        }
+        stats.update(self._restored_stats)
+        return {
+            "completed_slots": self._completed_slots,
+            "current_slot": str(self._current_slot) if self._current_slot is not None else None,
+            "done_bills": dict(self._done_bills),
+            "slot_bills": dict(self._slot_bills),
+            "supplier_rates": dict(self._supplier_rates),
+            "paths": dict(self._paths),
+            "failure": self._failure,
+            "records": {
+                uuid: {name: asdict(value) for name, value in pv_stats.items()}
+                for uuid, pv_stats in stats.items()
+            },
+        }
+
+    def restore_state(self, state: Dict) -> None:
+        """Set back the totals of get_state.
+
+        A PV record needs its area, so its totals wait until the next update meets that PV.
+        """
+        self._completed_slots = state["completed_slots"]
+        self._current_slot = (
+            pendulum.parse(state["current_slot"]) if state["current_slot"] is not None else None
+        )
+        self._done_bills = dict(state["done_bills"])
+        self._slot_bills = dict(state["slot_bills"])
+        self._supplier_rates = {}
+        for time_slot, rate in state["supplier_rates"].items():
+            self._record_supplier_rate(time_slot, rate)
+        self._paths = dict(state["paths"])
+        self._failure = state.get("failure")
+        self._records = {}
+        self._restored_stats = {
+            uuid: {name: _PVStats(**value) for name, value in pv_stats.items()}
+            for uuid, pv_stats in state["records"].items()
+        }
 
     def update(self, root_area: "Area") -> None:
         """Record the current spot market slot, replacing an earlier record of the same slot."""
@@ -345,7 +395,7 @@ class RoiResultsCollector:
         supplier_rate = get_market_maker_rate_from_time_slot(time_slot) or 0.0
         if self._baseline is not None:
             validate_supplier_rate(self._baseline, str(time_slot), supplier_rate)
-        self._supplier_rates[str(time_slot)] = supplier_rate
+        self._record_supplier_rate(str(time_slot), supplier_rate)
 
         areas = list(all_areas(root_area))
         self._paths.update({area.uuid: name_path(area) for area in areas})
@@ -355,11 +405,28 @@ class RoiResultsCollector:
                 record = self._record(leaf)
                 record.slot = self._slot_stats(leaf, record, supplier_rate)
 
+    def _record_supplier_rate(self, time_slot: str, rate: float) -> None:
+        """Keep the supplier rate of a slot, or only the first slot of each rate in a realtime
+        Canary Network run, whose state would otherwise grow without end.
+
+        See `_basis` for what the rates feed.
+        """
+        if (
+            GlobalConfig.is_canary_network()
+            and gsy_e.constants.RUN_IN_REALTIME
+            and rate in self._supplier_rates.values()
+        ):
+            return
+        self._supplier_rates[time_slot] = rate
+
     def _complete_slot(self) -> None:
         self._completed_slots += 1
         for record in self._records.values():
             record.done = record.total
             record.slot = _PVStats()
+        for pv_stats in self._restored_stats.values():
+            pv_stats["done"] = pv_stats["done"] + pv_stats["slot"]
+            pv_stats["slot"] = _PVStats()
         for uuid, bill in self._slot_bills.items():
             self._done_bills[uuid] = self._done_bills.get(uuid, 0.0) + bill
         self._slot_bills = {}
@@ -368,8 +435,9 @@ class RoiResultsCollector:
     def _area_bills(areas: List["Area"]) -> Dict[str, float]:
         """Return what each area paid net in its parent market.
 
-        A market agent trades under its area uuid both in the parent market and in the area's
-        own market, so only trades of the market's children count, or the two would cancel.
+        A market agent trades under its area uuid both in the parent market and in the market of
+        the area itself, so only trades of the children of the market count, or the two would
+        cancel.
         """
         bills: Dict[str, float] = {}
         for area in areas:
@@ -419,6 +487,10 @@ class RoiResultsCollector:
             )
             if set(member_paths) != set(shares):
                 record.flags.add(RoiFlag.MEMBER_RESULTS_WITHHELD)
+            restored = self._restored_stats.pop(pv.uuid, None)
+            if restored is not None:
+                record.done = restored["done"]
+                record.slot = restored["slot"]
             self._records[pv.uuid] = record
         return self._records[pv.uuid]
 

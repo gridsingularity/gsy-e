@@ -12,6 +12,7 @@ from gsy_e.gsy_e_core.enums import FORWARD_MARKET_TYPES
 from gsy_e.gsy_e_core.sim_results.endpoint_buffer import (
     SimulationEndpointBuffer,
 )
+from gsy_e.gsy_e_core.simulation.simulation import Simulation
 
 logger = logging.getLogger(__name__)
 
@@ -645,7 +646,7 @@ class TestSimulationEndpointBufferForward:
                 assert "non_p2p" not in child
 
 
-def test_roi_results_are_reported_only_once_the_run_has_finished(general_setup):
+def test_roi_results_refresh_once_per_completed_day_and_when_the_run_ends(general_setup):
     # Given
     area, slot_length = general_setup
     area.children = []
@@ -654,18 +655,74 @@ def test_roi_results_are_reported_only_once_the_run_has_finished(general_setup):
     )
     endpoint_buffer._populate_core_stats_and_sim_state = MagicMock()
     endpoint_buffer.validate_results = MagicMock()
-    endpoint_buffer.roi_results_collector = MagicMock()
-    endpoint_buffer.roi_results_collector.results.return_value = {"PV": {"npv": 1.0}}
+    collector = MagicMock()
+    collector.results.side_effect = lambda _: {"PV": {"npv": collector.completed_slots}}
+    collector.baseline_export.return_value = {"area_bills": {}}
+    endpoint_buffer.roi_results_collector = collector
+    progress_info = MagicMock(eta=None, elapsed_time=pendulum.duration(), percentage_completed=1)
+
+    def update(completed_slots, status):
+        collector.completed_slots = completed_slots
+        endpoint_buffer.update_stats(area, status, progress_info, {}, False)
+        return endpoint_buffer._generate_result_report()
+
+    # When
+    before_first_day = update(95, "running")
+    first_day = update(96, "running")
+    after_first_day = update(97, "running")
+    stopped = update(100, "stopped")
+
+    # Then
+    assert "roi" not in before_first_day
+    assert first_day["roi"] == {"PV": {"npv": 96}}
+    assert after_first_day["roi"] == {"PV": {"npv": 96}}
+    assert stopped["roi"] == {"PV": {"npv": 100}}
+    assert "roi_baseline" not in stopped
+    assert endpoint_buffer.generate_json_report()["roi"] == {"PV": {"npv": 100}}
+    collector.results.assert_called_with(slot_length)
+    collector.baseline_export.assert_not_called()
+
+
+def test_roi_baseline_is_exported_only_when_the_run_finishes(general_setup):
+    # Given
+    area, _ = general_setup
+    area.children = []
+    endpoint_buffer = SimulationEndpointBuffer(
+        job_id="JOB_1", random_seed=41, area=area, should_export_plots=False
+    )
+    endpoint_buffer._populate_core_stats_and_sim_state = MagicMock()
+    endpoint_buffer.validate_results = MagicMock()
+    endpoint_buffer.roi_results_collector = MagicMock(completed_slots=3)
+    endpoint_buffer.roi_results_collector.baseline_export.return_value = {"area_bills": {}}
     progress_info = MagicMock(eta=None, elapsed_time=pendulum.duration(), percentage_completed=1)
 
     # When
-    endpoint_buffer.update_stats(area, "running", progress_info, {}, False)
-    running_report = endpoint_buffer._generate_result_report()
     endpoint_buffer.update_stats(area, "finished", progress_info, {}, False)
-    finished_report = endpoint_buffer._generate_result_report()
 
     # Then
-    assert "roi" not in running_report
-    assert finished_report["roi"] == {"PV": {"npv": 1.0}}
-    assert endpoint_buffer.generate_json_report()["roi"] == {"PV": {"npv": 1.0}}
-    endpoint_buffer.roi_results_collector.results.assert_called_once_with(slot_length)
+    assert endpoint_buffer.generate_json_report()["roi_baseline"] == {"area_bills": {}}
+
+
+def test_simulation_state_carries_the_roi_totals_through_a_restore():
+    # Given
+    collector = MagicMock()
+    collector.get_state.return_value = {"completed_slots": 5}
+    simulation = MagicMock(_roi_collector=collector)
+    simulation._time.start_time = None
+    resumed = MagicMock()
+
+    # When
+    state = Simulation.current_state.fget(simulation)
+    Simulation.restore_global_state(resumed, state)
+
+    # Then
+    assert state["roi"] == {"completed_slots": 5}
+    resumed._roi_collector.restore_state.assert_called_once_with({"completed_slots": 5})
+
+
+def test_simulation_finds_the_collector_of_its_endpoint_buffer():
+    simulation = MagicMock()
+    simulation._results._endpoint_buffer = None
+    assert Simulation._roi_collector.fget(simulation) is None
+    simulation._results._endpoint_buffer = MagicMock(roi_results_collector="collector")
+    assert Simulation._roi_collector.fget(simulation) == "collector"
