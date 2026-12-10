@@ -31,7 +31,11 @@ from gsy_framework.enums import AvailableMarketTypes, RandomOrder
 from gsy_framework.exceptions import GSyException
 from gsy_framework.schema.validators import get_schema_validator
 from gsy_framework.sim_results.all_results import ResultsHandler
-from gsy_framework.sim_results.roi.data_classes import RoiBaseline, SimulationFingerprint
+from gsy_framework.sim_results.roi.data_classes import (
+    RoiBaseline,
+    RoiParameterSet,
+    SimulationFingerprint,
+)
 from gsy_framework.utils import get_json_dict_memory_allocation_size
 from pendulum import DateTime
 
@@ -41,6 +45,7 @@ from gsy_e.gsy_e_core.sim_results.roi_results_collector import (
     RoiBaselineError,
     RoiResultsCollector,
     load_baseline,
+    load_parameter_set,
     validate_fingerprint,
 )
 from gsy_e.gsy_e_core.util import (
@@ -100,6 +105,7 @@ class SimulationEndpointBuffer:
         should_export_plots,
         roi_baseline=None,
         roi_fingerprint: Optional[SimulationFingerprint] = None,
+        roi_parameter_set: Optional[Dict] = None,
     ):
         self.job_id = job_id
         self.result_area_uuids = set()
@@ -121,7 +127,9 @@ class SimulationEndpointBuffer:
         self.results_handler = self._create_results_handler(should_export_plots)
         self._roi_fingerprint = roi_fingerprint
         self.roi_results_collector = (
-            self._create_roi_results_collector(area, roi_fingerprint, roi_baseline)
+            self._create_roi_results_collector(
+                area, roi_fingerprint, roi_baseline, roi_parameter_set
+            )
             if roi_fingerprint is not None
             else None
         )
@@ -234,13 +242,20 @@ class SimulationEndpointBuffer:
             self.roi_baseline = self.roi_results_collector.baseline_export(self._roi_fingerprint)
 
     @staticmethod
-    def _new_roi_results_collector(baseline: Optional[RoiBaseline]) -> RoiResultsCollector:
-        return RoiResultsCollector(baseline)
+    def _new_roi_results_collector(
+        baseline: Optional[RoiBaseline], parameter_set: RoiParameterSet
+    ) -> RoiResultsCollector:
+        return RoiResultsCollector(baseline, parameter_set)
 
     @classmethod
     def _create_roi_results_collector(
-        cls, area: "AreaBase", fingerprint: SimulationFingerprint, roi_baseline
+        cls,
+        area: "AreaBase",
+        fingerprint: SimulationFingerprint,
+        roi_baseline,
+        roi_parameter_set: Optional[Dict] = None,
     ) -> RoiResultsCollector:
+        parameter_set = load_parameter_set(roi_parameter_set)
         if (
             ConstSettings.GeneralSettings.EVENT_DISPATCHING_VIA_REDIS
             and gsy_e.constants.RANDOM_ORDER is RandomOrder.HASH
@@ -249,11 +264,11 @@ class SimulationEndpointBuffer:
                 "RoI collection with --random-order hash needs in-process event dispatching"
             )
         if roi_baseline is None:
-            return cls._new_roi_results_collector(None)
+            return cls._new_roi_results_collector(None, parameter_set)
         if GlobalConfig.is_canary_network():
             raise RoiBaselineError(["a Canary Network run takes no RoI baseline"])
         baseline = load_baseline(roi_baseline)
-        collector = cls._new_roi_results_collector(baseline)
+        collector = cls._new_roi_results_collector(baseline, parameter_set)
         problems = validate_fingerprint(baseline, fingerprint, collector.shared_pv_paths(area))
         if problems:
             raise RoiBaselineError(problems)

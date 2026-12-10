@@ -77,6 +77,7 @@ class SimulationResultsManager:
             area,
             self.export_results_on_finish,
             roi_baseline=config_params.roi_baseline,
+            roi_parameter_set=config_params.roi_parameter_set,
             roi_fingerprint=(
                 get_simulation_fingerprint(area, config_params.seed)
                 if is_roi_collected(area, config_params.roi_baseline)

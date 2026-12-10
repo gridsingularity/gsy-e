@@ -37,6 +37,7 @@ from gsy_framework.sim_results.roi.data_classes import (
     RoiBaseline,
     RoiFlag,
     RoiInputs,
+    RoiParameterSet,
     SimulationFingerprint,
 )
 from gsy_framework.sim_results.roi.parameters import (
@@ -148,6 +149,16 @@ def load_baseline(source: Union[str, Path, Dict]) -> RoiBaseline:
             "until the run finishes."
         )
     return baseline
+
+
+def load_parameter_set(source: Optional[Dict]) -> RoiParameterSet:
+    """Return the parameter set of the run, or the built-in one when the run names none."""
+    if source is None:
+        return DEFAULT_PARAMETER_SET
+    try:
+        return RoiParameterSet.from_dict(source)
+    except ValueError as ex:
+        raise GSyException(str(ex)) from ex
 
 
 def _read_baseline_file(path: Path) -> Dict:
@@ -341,8 +352,13 @@ class RoiResultsCollector:
     end of each completed day, which a run with a baseline compares a shared PV with.
     """
 
-    def __init__(self, baseline: Optional[RoiBaseline] = None):
+    def __init__(
+        self,
+        baseline: Optional[RoiBaseline] = None,
+        parameter_set: Optional[RoiParameterSet] = None,
+    ):
         self._baseline = baseline
+        self._parameter_set = parameter_set or DEFAULT_PARAMETER_SET
         self._records: Dict[str, _PVRecord] = {}
         self._paths: Dict[str, str] = {}
         self._current_slot: Optional[DateTime] = None
@@ -772,11 +788,10 @@ class RoiResultsCollector:
             member_inputs, member_basis, share * stats.own_use_kWh, share * stats.sold_kWh
         )
 
-    @staticmethod
     def _appraise(
-        inputs: RoiInputs, basis: RoiBasis, own_use_kWh: float, sold_kWh: float
+        self, inputs: RoiInputs, basis: RoiBasis, own_use_kWh: float, sold_kWh: float
     ) -> PVRoiReport:
-        result = calculate_roi(inputs, DEFAULT_PARAMETER_SET)
+        result = calculate_roi(inputs, self._parameter_set)
         return PVRoiReport(
             result=result,
             basis=basis,
@@ -787,7 +802,7 @@ class RoiResultsCollector:
             ),
             range=(
                 calculate_range(
-                    inputs, DEFAULT_PARAMETER_SET, DEFAULT_RANGE_LEVERS, own_use_kWh, sold_kWh
+                    inputs, self._parameter_set, DEFAULT_RANGE_LEVERS, own_use_kWh, sold_kWh
                 )
                 if result.unavailable is None
                 else None

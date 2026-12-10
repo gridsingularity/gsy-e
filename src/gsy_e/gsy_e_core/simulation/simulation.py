@@ -74,6 +74,7 @@ class Simulation:
         incremental: bool = False,
         carbon_ratio_file: str = None,
         roi_baseline: Union[str, Dict] = None,
+        roi_parameter_set: Dict = None,
     ):
         self.status = SimulationStatusManager(
             paused=paused,
@@ -93,6 +94,7 @@ class Simulation:
             started_from_cli=redis_job_id is None,
             config=simulation_config,
             roi_baseline=roi_baseline,
+            roi_parameter_set=roi_parameter_set,
         )
 
         self._results = self._results_manager_class(

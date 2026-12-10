@@ -12,6 +12,7 @@ from gsy_framework.enums import (
     CoefficientAlgorithm,
     RandomOrder,
 )
+from gsy_framework.exceptions import GSyException
 from gsy_framework.settings_validators import validate_global_settings
 from pendulum import duration, instance, now
 
@@ -78,6 +79,10 @@ def launch_simulation_from_rq_job(
             if not isinstance(settings["roi_baseline"], dict):
                 raise RoiBaselineError(["a web run takes the baseline as an object, not a path"])
             kwargs["roi_baseline"] = settings["roi_baseline"]
+        if settings.get("roi_parameter_set") is not None:
+            if not isinstance(settings["roi_parameter_set"], dict):
+                raise GSyException("a web run takes the RoI parameter set as an object")
+            kwargs["roi_parameter_set"] = settings["roi_parameter_set"]
 
         if ConstSettings.MASettings.MARKET_TYPE == SpotMarketTypeEnum.COEFFICIENTS.value:
             kwargs.update({"scm_properties": scm_properties})

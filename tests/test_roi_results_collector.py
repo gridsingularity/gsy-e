@@ -23,21 +23,23 @@ from unittest.mock import Mock, patch
 
 import pytest
 from gsy_framework.constants_limits import GlobalConfig
-from gsy_framework.exceptions import GSyDeviceException
+from gsy_framework.exceptions import GSyDeviceException, GSyException
 from gsy_framework.sim_results.roi.appraisal import calculate_roi
 from gsy_framework.sim_results.roi.data_classes import PVRoiParameters, RoiBaseline, RoiInputs
-from gsy_framework.sim_results.roi.parameters import DEFAULT_PARAMETER_SET
+from gsy_framework.sim_results.roi.parameters import DEFAULT_PARAMETER_SET, EU_2026_1
 from gsy_framework.sim_results.roi.serialization import serialize_result
 from gsy_framework.enums import ConfigurationType, RandomOrder
 from pendulum import datetime, duration
 
 import gsy_e.constants
+from gsy_e.gsy_e_core.sim_results.endpoint_buffer import SimulationEndpointBuffer
 from gsy_e.gsy_e_core.sim_results.roi_results_collector import (
     RoiBaselineError,
     RoiResultsCollector,
     get_simulation_fingerprint,
     is_roi_collected,
     load_baseline,
+    load_parameter_set,
 )
 from gsy_e.models.area import Area
 from gsy_e.models.strategy.ev_charger import EVChargerStrategy
@@ -60,6 +62,7 @@ SUPPLIER_RATE = 30
 GENERATION_KWH = 2.0
 SLOT_LENGTH = duration(minutes=15)
 SLOTS_PER_DAY = 96
+OTHER_PARAMETER_SET = replace(EU_2026_1, version_id="XX-2030.1", discount_rate=0.08)
 
 
 class _AssetWithoutType:
@@ -889,6 +892,141 @@ class TestDailyComparison:
         # Then
         assert "no daily bills" not in after_new
         assert "no daily bills" in caplog.text
+
+
+class TestRunParameterSet:
+
+    def test_a_run_given_a_set_appraises_its_pv_with_that_set(self, grid):
+        # Given
+        default_collector = RoiResultsCollector()
+        collector = RoiResultsCollector(parameter_set=OTHER_PARAMETER_SET)
+        trades = {"House 1": [_trade("H1 PV", "H1 Load", 1.0, price=20)]}
+
+        # When
+        _record(default_collector, grid, FIRST_SLOT, trades)
+        _record(collector, grid, FIRST_SLOT, trades)
+
+        # Then
+        result = _only_result(collector)
+        assert result["basis"]["parameter_set_version"] == "XX-2030.1"
+        assert result["range"]["low"]["basis"]["parameter_set_version"] == "XX-2030.1/low"
+        assert result["range"]["high"]["basis"]["parameter_set_version"] == "XX-2030.1/high"
+        assert result["npv"] != pytest.approx(_only_result(default_collector)["npv"])
+
+    def test_a_run_given_a_set_appraises_each_member_with_that_set(self, community):
+        # Given
+        collector = RoiResultsCollector(_baseline(community), OTHER_PARAMETER_SET)
+
+        # When
+        _record(collector, community, FIRST_SLOT, _community_trades())
+
+        # Then
+        members = _only_result(collector)["members"]
+        for member in ("House 1", "House 2"):
+            assert members[member]["basis"]["parameter_set_version"] == "XX-2030.1"
+            assert (
+                members[member]["range"]["high"]["basis"]["parameter_set_version"]
+                == "XX-2030.1/high"
+            )
+
+    def test_a_run_given_no_set_keeps_the_built_in_one(self, grid):
+        # Given
+        collector = RoiResultsCollector()
+
+        # When
+        _record(collector, grid, FIRST_SLOT, {"House 1": [_trade("H1 PV", "H1 Load", 1.0)]})
+
+        # Then
+        assert _only_result(collector)["basis"]["parameter_set_version"] == "EU-2026.1"
+
+    def test_no_set_loads_the_built_in_one(self):
+        assert load_parameter_set(None) is DEFAULT_PARAMETER_SET
+
+    def test_a_set_loads_from_its_dict(self):
+        assert load_parameter_set(OTHER_PARAMETER_SET.serializable_dict()) == OTHER_PARAMETER_SET
+
+    def test_a_set_missing_a_key_stops_the_run(self):
+        # Given
+        parameter_set = OTHER_PARAMETER_SET.serializable_dict()
+        del parameter_set["discount_rate"]
+
+        # When
+        with pytest.raises(GSyException) as error:
+            load_parameter_set(parameter_set)
+
+        # Then
+        assert "discount_rate" in str(error.value)
+
+    def test_an_endpoint_buffer_builds_its_collector_with_the_set_of_the_run(self, community):
+        # Given
+        endpoint_buffer = SimulationEndpointBuffer(
+            "job",
+            7,
+            community,
+            False,
+            roi_fingerprint=get_simulation_fingerprint(community, 7),
+            roi_parameter_set=OTHER_PARAMETER_SET.serializable_dict(),
+        )
+
+        # When
+        _record(endpoint_buffer.roi_results_collector, community, FIRST_SLOT, _community_trades())
+
+        # Then
+        result = _only_result(endpoint_buffer.roi_results_collector)
+        assert result["basis"]["parameter_set_version"] == "XX-2030.1"
+
+    def test_an_endpoint_buffer_with_a_baseline_builds_its_collector_with_the_set_of_the_run(
+        self, community, monkeypatch
+    ):
+        # Given
+        monkeypatch.setattr(gsy_e.constants, "RANDOM_ORDER", RandomOrder.HASH)
+        endpoint_buffer = SimulationEndpointBuffer(
+            "job",
+            7,
+            community,
+            False,
+            roi_baseline=_baseline(community).serializable_dict(),
+            roi_fingerprint=get_simulation_fingerprint(community, 7),
+            roi_parameter_set=OTHER_PARAMETER_SET.serializable_dict(),
+        )
+
+        # When
+        _record(endpoint_buffer.roi_results_collector, community, FIRST_SLOT, _community_trades())
+
+        # Then
+        members = _only_result(endpoint_buffer.roi_results_collector)["members"]
+        assert {member["basis"]["parameter_set_version"] for member in members.values()} == {
+            "XX-2030.1"
+        }
+        assert set(members) == {"House 1", "House 2"}
+
+    def test_an_invalid_set_stops_the_run_before_its_first_slot(self, community):
+        # Given
+        parameter_set = OTHER_PARAMETER_SET.serializable_dict()
+        del parameter_set["discount_rate"]
+
+        # When
+        with pytest.raises(GSyException) as error:
+            SimulationEndpointBuffer(
+                "job",
+                7,
+                community,
+                False,
+                roi_fingerprint=get_simulation_fingerprint(community, 7),
+                roi_parameter_set=parameter_set,
+            )
+
+        # Then
+        assert "discount_rate" in str(error.value)
+
+    def test_a_run_that_collects_no_roi_ignores_its_set(self, community):
+        # When
+        endpoint_buffer = SimulationEndpointBuffer(
+            "job", 7, community, False, roi_parameter_set={"version_id": 1}
+        )
+
+        # Then
+        assert endpoint_buffer.roi_results_collector is None
 
 
 class TestRoiOptIn:

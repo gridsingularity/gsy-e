@@ -1,6 +1,7 @@
 # pylint: disable=protected-access
 import logging
 from collections import defaultdict
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -10,6 +11,7 @@ import pytest
 from gsy_framework.constants_limits import ConstSettings, GlobalConfig
 from gsy_framework.enums import RandomOrder
 from gsy_framework.sim_results.roi.data_classes import PVRoiParameters
+from gsy_framework.sim_results.roi.parameters import EU_2026_1
 
 import gsy_e.constants
 
@@ -19,11 +21,14 @@ from gsy_e.gsy_e_core.sim_results.endpoint_buffer import (
 )
 from gsy_e.gsy_e_core.sim_results.roi_results_collector import RoiResultsCollector
 from gsy_e.gsy_e_core.simulation.results_manager import SimulationResultsManager
+from gsy_e.gsy_e_core.simulation.setup import SimulationSetup
 from gsy_e.gsy_e_core.simulation.simulation import Simulation
 from gsy_e.models.area import Area
 from gsy_e.models.strategy.pv import PVStrategy
 
 logger = logging.getLogger(__name__)
+
+RUN_PARAMETER_SET = replace(EU_2026_1, version_id="XX-2030.1", discount_rate=0.08)
 
 
 @pytest.fixture(name="forward_setup")
@@ -784,7 +789,62 @@ def test_a_run_builds_a_collector_only_when_a_pv_asks_for_roi(
     )
 
     # When
-    results.init_results("job", area, SimpleNamespace(seed=7, roi_baseline=None))
+    results.init_results(
+        "job", area, SimpleNamespace(seed=7, roi_baseline=None, roi_parameter_set=None)
+    )
 
     # Then
     assert type(results._endpoint_buffer.roi_results_collector) is expected_collector
+
+
+def _grid_with_a_pv_that_asks_for_roi():
+    return Area(
+        "Grid", children=[Area("PV", strategy=PVStrategy(roi_parameters=PVRoiParameters()))]
+    )
+
+
+def test_a_run_hands_its_roi_parameter_set_to_the_collector(monkeypatch):
+    # Given
+    monkeypatch.setattr(gsy_e.constants, "RANDOM_ORDER", RandomOrder.SHARED)
+    results = SimulationResultsManager(
+        export_results_on_finish=False,
+        export_path=None,
+        export_subdir=None,
+        started_from_cli=True,
+        carbon_ratio_file=None,
+    )
+    setup = SimpleNamespace(
+        seed=7, roi_baseline=None, roi_parameter_set=RUN_PARAMETER_SET.serializable_dict()
+    )
+
+    # When
+    results.init_results("job", _grid_with_a_pv_that_asks_for_roi(), setup)
+
+    # Then
+    assert results._endpoint_buffer.roi_results_collector._parameter_set == RUN_PARAMETER_SET
+
+
+def test_a_simulation_hands_its_roi_parameter_set_to_the_collector(monkeypatch):
+    # Given
+    monkeypatch.setattr(gsy_e.constants, "RANDOM_ORDER", RandomOrder.SHARED)
+    area = _grid_with_a_pv_that_asks_for_roi()
+    monkeypatch.setattr(area, "activate", MagicMock())
+    monkeypatch.setattr(SimulationSetup, "load_setup_module", lambda setup: area)
+    monkeypatch.setattr(
+        "gsy_e.gsy_e_core.simulation.simulation.SimulationExternalEvents", MagicMock()
+    )
+    monkeypatch.setattr(
+        "gsy_e.gsy_e_core.simulation.results_manager.kafka_connection_factory", MagicMock()
+    )
+
+    # When
+    simulation = Simulation(
+        "unused_setup",
+        MagicMock(hours_of_delay=0, ticks_per_slot=60),
+        seed=0,
+        no_export=True,
+        roi_parameter_set=RUN_PARAMETER_SET.serializable_dict(),
+    )
+
+    # Then
+    assert simulation._roi_collector._parameter_set == RUN_PARAMETER_SET

@@ -49,6 +49,7 @@ class SimulationSetup:
     started_from_cli: str = True
     config: SimulationConfig = None
     roi_baseline: Optional[Union[str, Dict]] = None
+    roi_parameter_set: Optional[Dict] = None
 
     def __post_init__(self) -> None:
         self._set_random_seed(self.seed)
