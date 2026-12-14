@@ -330,12 +330,12 @@ pycparser==3.0
     # via
     #   -r requirements/dev.txt
     #   cffi
-pydantic==2.13.5
+pydantic==2.14.4
     # via
     #   -r requirements/dev.txt
     #   fastapi
     #   pylint-pydantic
-pydantic-core==2.46.5
+pydantic-core==2.50.5
     # via
     #   -r requirements/dev.txt
     #   pydantic
@@ -470,7 +470,7 @@ typing-extensions==4.16.0
     #   pydantic
     #   pydantic-core
     #   typing-inspection
-typing-inspection==0.4.2
+typing-inspection==0.4.5
     # via
     #   -r requirements/dev.txt
     #   fastapi

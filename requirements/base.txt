@@ -161,9 +161,9 @@ psycopg2==2.9.13
     # via -r requirements/base.in
 psycopg2-binary==2.9.13
     # via -r requirements/base.in
-pydantic==2.13.5
+pydantic==2.14.4
     # via fastapi
-pydantic-core==2.46.5
+pydantic-core==2.50.5
     # via pydantic
 pyproject-api==1.6.1
     # via
@@ -237,7 +237,7 @@ typing-extensions==4.16.0
     #   pydantic
     #   pydantic-core
     #   typing-inspection
-typing-inspection==0.4.2
+typing-inspection==0.4.5
     # via
     #   fastapi
     #   pydantic
