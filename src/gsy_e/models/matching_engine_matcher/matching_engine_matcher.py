@@ -3,29 +3,34 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 from typing import Optional, Dict
 
 from gsy_framework.constants_limits import ConstSettings
 
 from gsy_e.gsy_e_core.util import is_external_matching_enabled
-from gsy_e.models.matching_engine_matcher import (MatchingEngineExternalMatcher,
-                                                  MatchingEngineInternalMatcher)
-from gsy_e.models.matching_engine_matcher.matching_engine_matcher_forward import \
-    MatchingEngineInternalForwardMarketMatcher
-from gsy_e.models.matching_engine_matcher.matching_engine_matcher_interface import \
-    MatchingEngineMatcherInterface
+from gsy_e.models.matching_engine_matcher import (
+    MatchingEngineExternalMatcher,
+    MatchingEngineInternalMatcher,
+)
+from gsy_e.models.matching_engine_matcher.matching_engine_matcher_forward import (
+    MatchingEngineInternalForwardMarketMatcher,
+)
+from gsy_e.models.matching_engine_matcher.matching_engine_matcher_interface import (
+    MatchingEngineMatcherInterface,
+)
 
 
 class MatchingEngineMatcher:
@@ -61,12 +66,14 @@ class MatchingEngineMatcher:
         return MatchingEngineInternalForwardMarketMatcher()
 
     def update_area_uuid_spot_markets_mapping(
-            self, area_uuid_markets_mapping: Dict[str, Dict]) -> None:
+        self, area_uuid_markets_mapping: Dict[str, Dict]
+    ) -> None:
         """Interface for updating the area_uuid_markets_mapping of Matching Engine matchers."""
         self.matcher.area_uuid_markets_mapping.update(area_uuid_markets_mapping)
 
     def update_area_uuid_forward_markets_mapping(
-            self, area_uuid_markets_mapping: Dict[str, Dict]) -> None:
+        self, area_uuid_markets_mapping: Dict[str, Dict]
+    ) -> None:
         """Interface for updating the area_uuid_markets_mapping of for forward markets matchers."""
         if not ConstSettings.ForwardMarketSettings.ENABLE_FORWARD_MARKETS:
             return

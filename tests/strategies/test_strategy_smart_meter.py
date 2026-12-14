@@ -2,17 +2,18 @@
 Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange
 
-This program is free software: you can redistribute it and/or modify it under the terms of the
-GNU General Public License as published by the Free Software Foundation, either version 3 of the
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+Affero General Public License as published by the Free Software Foundation, either version 3 of the
 License, or (at your option) any later version.
 
-This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
-without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See
-the GNU General Public License for more details.
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License along with this program. If
-not, see <http://www.gnu.org/licenses/>.
+You should have received a copy of the GNU Affero General Public License along with this program.
+If not, see <http://www.gnu.org/licenses/>.
 """
+
 import unittest
 import uuid
 from collections import OrderedDict
@@ -39,7 +40,8 @@ class SmartMeterStrategyTest(unittest.TestCase):
         cls.slot_times = [
             datetime(2021, 6, 15, 0, 0, 0),
             datetime(2021, 6, 15, 0, 15, 0),
-            datetime(2021, 6, 15, 0, 30, 0)]
+            datetime(2021, 6, 15, 0, 30, 0),
+        ]
         constants.RETAIN_PAST_MARKET_STRATEGIES_STATE = False
 
     @classmethod
@@ -49,7 +51,8 @@ class SmartMeterStrategyTest(unittest.TestCase):
     def setUp(self) -> None:
         """Instantiate the strategy used throughout the tests"""
         self.strategy = SmartMeterStrategy(
-            initial_selling_rate=30, final_selling_rate=5, smart_meter_profile="some_path.csv")
+            initial_selling_rate=30, final_selling_rate=5, smart_meter_profile="some_path.csv"
+        )
         self.area_mock = create_autospec(Area)
         self.strategy.area = self.area_mock
         self.strategy.owner = Mock()
@@ -60,15 +63,19 @@ class SmartMeterStrategyTest(unittest.TestCase):
     def test_init(validate_mock):
         """Test the side-effects of the init function of the smart meter strategy."""
         strategy = SmartMeterStrategy(
-            initial_selling_rate=30, final_selling_rate=5, smart_meter_profile="some_path.csv",
-            update_interval=1, energy_rate_increase_per_update=2,
-            energy_rate_decrease_per_update=4)
+            initial_selling_rate=30,
+            final_selling_rate=5,
+            smart_meter_profile="some_path.csv",
+            update_interval=1,
+            energy_rate_increase_per_update=2,
+            energy_rate_decrease_per_update=4,
+        )
 
         assert strategy.offer_update.update_interval == duration(minutes=1)
         assert strategy.bid_update.update_interval == duration(minutes=1)
         validate_mock.assert_called_once_with(
-            fit_to_limit=True, energy_rate_increase_per_update=2,
-            energy_rate_decrease_per_update=4)
+            fit_to_limit=True, energy_rate_increase_per_update=2, energy_rate_decrease_per_update=4
+        )
 
     def test_event_activate(self):
         """event_activate calls the expected interface methods."""
@@ -79,16 +86,19 @@ class SmartMeterStrategyTest(unittest.TestCase):
 
         self.strategy.event_activate()
         self.strategy.bid_update.update_and_populate_price_settings.assert_called_with(
-            self.area_mock)
+            self.area_mock
+        )
         self.strategy.offer_update.update_and_populate_price_settings.assert_called_with(
-            self.area_mock)
+            self.area_mock
+        )
 
         self.strategy.event_activate_energy.assert_called_with()
         self.strategy.event_activate_price.assert_called_with()
 
     @patch("gsy_e.models.strategy.mixins.get_market_maker_rate_from_config")
     def test_event_activate_price_with_market_maker_rate(
-            self, get_market_maker_rate_from_config_mock):
+        self, get_market_maker_rate_from_config_mock
+    ):
         """If the market maker rate is used, call bid/offer updaters to replace existing rates."""
         self.strategy.use_market_maker_rate = True
         get_market_maker_rate_from_config_mock.return_value = 15
@@ -120,7 +130,8 @@ class SmartMeterStrategyTest(unittest.TestCase):
         self.strategy.offer_update.set_parameters.assert_not_called()
 
     @patch(
-        "gsy_e.gsy_e_core.global_objects_singleton.global_objects.profiles_handler.rotate_profile")
+        "gsy_e.gsy_e_core.global_objects_singleton.global_objects.profiles_handler.rotate_profile"
+    )
     def test_set_energy_forecast_for_future_markets(self, rotate_profile_mock):
         """The consumption/production expectations for the upcoming market slots are correctly set.
 
@@ -134,26 +145,35 @@ class SmartMeterStrategyTest(unittest.TestCase):
         self.strategy._energy_params.read_and_rotate_profiles()
         time_slots = [m.time_slot for m in self.strategy.area.all_markets]
         self.strategy._energy_params.set_energy_forecast_for_future_markets(
-            time_slots, reconfigure=True)
+            time_slots, reconfigure=True
+        )
 
         assert self.strategy.state.set_desired_energy.call_count == 3  # One call for each slot
-        self.strategy.state.set_desired_energy.assert_has_calls([
-            call(1 * 1000, market_mocks[0].time_slot, overwrite=False),
-            call(0, market_mocks[1].time_slot, overwrite=False),
-            call(0, market_mocks[2].time_slot, overwrite=False)])
+        self.strategy.state.set_desired_energy.assert_has_calls(
+            [
+                call(1 * 1000, market_mocks[0].time_slot, overwrite=False),
+                call(0, market_mocks[1].time_slot, overwrite=False),
+                call(0, market_mocks[2].time_slot, overwrite=False),
+            ]
+        )
 
         assert self.strategy.state.set_available_energy.call_count == 3
-        self.strategy.state.set_available_energy.assert_has_calls([
-            call(0, market_mocks[0].time_slot, True),
-            call(0.5, market_mocks[1].time_slot, True),
-            call(0.1, market_mocks[2].time_slot, True)])
+        self.strategy.state.set_available_energy.assert_has_calls(
+            [
+                call(0, market_mocks[0].time_slot, True),
+                call(0.5, market_mocks[1].time_slot, True),
+                call(0.1, market_mocks[2].time_slot, True),
+            ]
+        )
 
         assert self.strategy.state.update_total_demanded_energy.call_count == 3
-        self.strategy.state.update_total_demanded_energy.assert_has_calls([
-            call(market_slot.time_slot) for market_slot in market_mocks])
+        self.strategy.state.update_total_demanded_energy.assert_has_calls(
+            [call(market_slot.time_slot) for market_slot in market_mocks]
+        )
 
     @patch(
-        "gsy_e.gsy_e_core.global_objects_singleton.global_objects.profiles_handler.rotate_profile")
+        "gsy_e.gsy_e_core.global_objects_singleton.global_objects.profiles_handler.rotate_profile"
+    )
     def test_set_energy_forecast_for_future_markets_no_profile(self, rotate_profile_mock):
         """Consumption/production expectations can't be set without an energy profile."""
         rotate_profile_mock.return_value = None
@@ -161,10 +181,12 @@ class SmartMeterStrategyTest(unittest.TestCase):
         with self.assertRaises(GSyException):
             time_slots = [m.time_slot for m in self.strategy.area.all_markets]
             self.strategy._energy_params.set_energy_forecast_for_future_markets(
-                time_slots, reconfigure=True)
+                time_slots, reconfigure=True
+            )
 
     @patch(
-        "gsy_e.gsy_e_core.global_objects_singleton.global_objects.profiles_handler.rotate_profile")
+        "gsy_e.gsy_e_core.global_objects_singleton.global_objects.profiles_handler.rotate_profile"
+    )
     def test_event_activate_energy(self, rotate_profile_mock):
         """event_activate_energy calls the expected state interface methods."""
         rotate_profile_mock.return_value = self._create_profile_mock()
@@ -172,8 +194,9 @@ class SmartMeterStrategyTest(unittest.TestCase):
 
         self.strategy.event_activate_energy()
         time_slots = [m.time_slot for m in self.strategy.area.all_markets]
-        self.strategy._energy_params.set_energy_forecast_for_future_markets.\
-            assert_called_once_with(time_slots, reconfigure=True)
+        self.strategy._energy_params.set_energy_forecast_for_future_markets.assert_called_once_with(
+            time_slots, reconfigure=True
+        )
 
     @patch("gsy_e.models.strategy.BidEnabledStrategy.event_market_cycle")
     def test_event_market_cycle(self, super_method_mock):
@@ -195,25 +218,31 @@ class SmartMeterStrategyTest(unittest.TestCase):
         self.strategy.event_market_cycle()
         super_method_mock.assert_called_once()
         self.strategy.bid_update.update_and_populate_price_settings.assert_called_with(
-            self.area_mock)
+            self.area_mock
+        )
         self.strategy.offer_update.update_and_populate_price_settings.assert_called_with(
-            self.area_mock)
+            self.area_mock
+        )
         self.strategy.bid_update.reset.assert_called_with(self.strategy)
         self.strategy.offer_update.reset.assert_called_with(self.strategy)
 
         # We just assert calls to private methods, because we have separate unittests for them
         time_slots = [m.time_slot for m in self.strategy.area.all_markets]
-        self.strategy._energy_params.set_energy_forecast_for_future_markets.\
-            assert_called_once_with(time_slots, reconfigure=False)
+        self.strategy._energy_params.set_energy_forecast_for_future_markets.assert_called_once_with(
+            time_slots, reconfigure=False
+        )
         assert self.strategy._post_offer.call_count == 3
         self.strategy._set_energy_measurement_of_last_market.assert_called_once()
 
         self.strategy.state.delete_past_state_values.assert_called_once_with(
-            self.area_mock.current_market.time_slot)
+            self.area_mock.current_market.time_slot
+        )
         self.strategy.bid_update.delete_past_state_values.assert_called_once_with(
-            self.area_mock.current_market.time_slot)
+            self.area_mock.current_market.time_slot
+        )
         self.strategy.offer_update.delete_past_state_values.assert_called_once_with(
-            self.area_mock.current_market.time_slot)
+            self.area_mock.current_market.time_slot
+        )
 
     @patch("gsy_e.models.strategy.energy_parameters.smart_meter.utils")
     def test_set_energy_measurement_of_last_market(self, utils_mock):
@@ -231,7 +260,8 @@ class SmartMeterStrategyTest(unittest.TestCase):
 
         self.strategy._set_energy_measurement_of_last_market()
         self.strategy.state.set_energy_measurement_kWh.assert_called_once_with(
-            100, self.strategy.area.current_market.time_slot)
+            100, self.strategy.area.current_market.time_slot
+        )
 
     @patch("gsy_framework.constants_limits.ConstSettings.MASettings")
     def test_event_offer_two_sided_market(self, ma_settings_mock):
@@ -257,8 +287,9 @@ class SmartMeterStrategyTest(unittest.TestCase):
         self.strategy.offers.post.assert_called_once_with(offer_mock, market_mock.id)
 
     def _create_profile_mock(self):
-        return OrderedDict([
-            (self.slot_times[0], 1), (self.slot_times[1], -0.5), (self.slot_times[2], -0.1)])
+        return OrderedDict(
+            [(self.slot_times[0], 1), (self.slot_times[1], -0.5), (self.slot_times[2], -0.1)]
+        )
 
     def _create_market_mocks(self, num_of_markets=3):
         market_mocks = [create_autospec(OneSidedMarket) for _ in range(num_of_markets)]

@@ -4,16 +4,16 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 import json
@@ -24,9 +24,11 @@ from gsy_framework.utils import str_to_pendulum_datetime
 from pendulum import DateTime
 
 from gsy_e.models.market import MarketBase
-from gsy_e.models.strategy.external_strategies import (ExternalMixin,
-                                                       ExternalStrategyConnectionManager,
-                                                       IncomingRequest)
+from gsy_e.models.strategy.external_strategies import (
+    ExternalMixin,
+    ExternalStrategyConnectionManager,
+    IncomingRequest,
+)
 from gsy_e.models.strategy.storage import StorageStrategy
 
 if TYPE_CHECKING:
@@ -63,47 +65,58 @@ class StorageExternalMixin(ExternalMixin):
         return [
             {"id": bid.id, "price": bid.price, "energy": bid.energy}
             for _, bid in market.get_bids().items()
-            if bid.buyer.name == self.device.name]
+            if bid.buyer.name == self.device.name
+        ]
 
     def event_activate(self, **kwargs) -> None:
         """Activate the device."""
         super().event_activate(**kwargs)
-        self.redis.sub_to_multiple_channels({
-            **super().channel_dict,
-            self.channel_names.offer: self.offer,
-            self.channel_names.delete_offer: self.delete_offer,
-            self.channel_names.list_offers: self.list_offers,
-            self.channel_names.bid: self.bid,
-            self.channel_names.delete_bid: self.delete_bid,
-            self.channel_names.list_bids: self.list_bids,
-        })
+        self.redis.sub_to_multiple_channels(
+            {
+                **super().channel_dict,
+                self.channel_names.offer: self.offer,
+                self.channel_names.delete_offer: self.delete_offer,
+                self.channel_names.list_offers: self.list_offers,
+                self.channel_names.bid: self.bid,
+                self.channel_names.delete_bid: self.delete_bid,
+                self.channel_names.list_bids: self.list_bids,
+            }
+        )
 
     def list_offers(self, payload: Dict) -> None:
         """Callback for list offers Redis endpoint."""
         self._get_transaction_id(payload)
         response_channel = self.channel_names.list_offers_response
         if not ExternalStrategyConnectionManager.check_for_connected_and_reply(
-                self.redis, response_channel, self.connected):
+            self.redis, response_channel, self.connected
+        ):
             return
         arguments = json.loads(payload["data"])
-        self.pending_requests.append(
-            IncomingRequest("list_offers", arguments, response_channel))
+        self.pending_requests.append(IncomingRequest("list_offers", arguments, response_channel))
 
     def _list_offers_impl(self, arguments: Dict, response_channel: str) -> None:
         """Implementation for the list_offers callback, publish this device offers."""
         try:
             market = self._get_market_from_command_argument(arguments)
-            filtered_offers = [{"id": v.id, "price": v.price, "energy": v.energy}
-                               for _, v in market.get_offers().items()
-                               if v.seller.name == self.device.name]
-            response = {"command": "list_offers", "status": "ready",
-                        "offer_list": filtered_offers,
-                        "transaction_id": arguments.get("transaction_id")}
+            filtered_offers = [
+                {"id": v.id, "price": v.price, "energy": v.energy}
+                for _, v in market.get_offers().items()
+                if v.seller.name == self.device.name
+            ]
+            response = {
+                "command": "list_offers",
+                "status": "ready",
+                "offer_list": filtered_offers,
+                "transaction_id": arguments.get("transaction_id"),
+            }
         except Exception:
             logging.exception("Error when handling list offers on area %s", self.device.name)
-            response = {"command": "list_offers", "status": "error",
-                        "error_message": f"Error when listing offers on area {self.device.name}.",
-                        "transaction_id": arguments.get("transaction_id")}
+            response = {
+                "command": "list_offers",
+                "status": "error",
+                "error_message": f"Error when listing offers on area {self.device.name}.",
+                "transaction_id": arguments.get("transaction_id"),
+            }
         self.redis.publish_json(response_channel, response)
 
     def delete_offer(self, payload: Dict) -> None:
@@ -111,24 +124,30 @@ class StorageExternalMixin(ExternalMixin):
         transaction_id = self._get_transaction_id(payload)
         response_channel = self.channel_names.delete_offer_response
         if not ExternalStrategyConnectionManager.check_for_connected_and_reply(
-                self.redis, response_channel, self.connected):
+            self.redis, response_channel, self.connected
+        ):
             return
         try:
             arguments = json.loads(payload["data"])
             market = self._get_market_from_command_argument(arguments)
             if arguments.get("offer") and not self.offers.is_offer_posted(
-                    market.id, arguments["offer"]):
+                market.id, arguments["offer"]
+            ):
                 raise Exception("Offer_id is not associated with any posted offer.")
         except Exception:
             logging.exception("Error when handling delete offer request. Payload %s", payload)
             self.redis.publish_json(
                 response_channel,
-                {"command": "offer_delete",
-                 "error": "Incorrect delete offer request. Available parameters: (offer).",
-                 "transaction_id": transaction_id})
+                {
+                    "command": "offer_delete",
+                    "error": "Incorrect delete offer request. Available parameters: (offer).",
+                    "transaction_id": transaction_id,
+                },
+            )
         else:
             self.pending_requests.append(
-                IncomingRequest("delete_offer", arguments, response_channel))
+                IncomingRequest("delete_offer", arguments, response_channel)
+            )
 
     def _delete_offer_impl(self, arguments: Dict, response_channel: str) -> None:
         """Implementation for the delete_offer callback, delete the received offer from market."""
@@ -136,31 +155,42 @@ class StorageExternalMixin(ExternalMixin):
             market = self._get_market_from_command_argument(arguments)
             to_delete_offer_id = arguments.get("offer")
             deleted_offers = self.offers.remove_offer_from_cache_and_market(
-                market, to_delete_offer_id)
+                market, to_delete_offer_id
+            )
             self.state.reset_offered_sell_energy(
-                self.offers.open_offer_energy(market.id), market.time_slot)
-            response = {"command": "offer_delete", "status": "ready",
-                        "deleted_offers": deleted_offers,
-                        "transaction_id": arguments.get("transaction_id")}
+                self.offers.open_offer_energy(market.id), market.time_slot
+            )
+            response = {
+                "command": "offer_delete",
+                "status": "ready",
+                "deleted_offers": deleted_offers,
+                "transaction_id": arguments.get("transaction_id"),
+            }
         except Exception:
-            logging.exception("Error when handling offer delete on area %s: Offer Arguments: %s",
-                              self.device.name, arguments)
-            response = {"command": "offer_delete", "status": "error",
-                        "error_message": "Error when handling offer delete "
-                                         f"on area {self.device.name} with arguments {arguments}.",
-                        "transaction_id": arguments.get("transaction_id")}
+            logging.exception(
+                "Error when handling offer delete on area %s: Offer Arguments: %s",
+                self.device.name,
+                arguments,
+            )
+            response = {
+                "command": "offer_delete",
+                "status": "error",
+                "error_message": "Error when handling offer delete "
+                f"on area {self.device.name} with arguments {arguments}.",
+                "transaction_id": arguments.get("transaction_id"),
+            }
         self.redis.publish_json(response_channel, response)
 
     def offer(self, payload: Dict) -> None:
         """Callback for offer Redis endpoint."""
         transaction_id = self._get_transaction_id(payload)
         required_args = {"price", "energy", "transaction_id"}
-        allowed_args = required_args.union({"replace_existing",
-                                            "time_slot"})
+        allowed_args = required_args.union({"replace_existing", "time_slot"})
 
         response_channel = self.channel_names.offer_response
         if not ExternalStrategyConnectionManager.check_for_connected_and_reply(
-                self.redis, response_channel, self.connected):
+            self.redis, response_channel, self.connected
+        ):
             return
         try:
             arguments = json.loads(payload["data"])
@@ -174,14 +204,17 @@ class StorageExternalMixin(ExternalMixin):
             logging.exception("Incorrect offer request. Payload %s.", payload)
             self.redis.publish_json(
                 response_channel,
-                {"command": "offer",
-                 "error": (
-                     "Incorrect offer request. "
-                     "Available parameters: ('price', 'energy', 'replace_existing')."),
-                 "transaction_id": transaction_id})
+                {
+                    "command": "offer",
+                    "error": (
+                        "Incorrect offer request. "
+                        "Available parameters: ('price', 'energy', 'replace_existing')."
+                    ),
+                    "transaction_id": transaction_id,
+                },
+            )
         else:
-            self.pending_requests.append(
-                IncomingRequest("offer", arguments, response_channel))
+            self.pending_requests.append(IncomingRequest("offer", arguments, response_channel))
 
     def can_offer_be_posted(self, time_slot: DateTime, offer_arguments: Dict):
         """Check that the energy being offered is <= than the energy available to be sold."""
@@ -190,66 +223,83 @@ class StorageExternalMixin(ExternalMixin):
         if replace_existing:
             # Do not consider previously offered energy, since those offers would be deleted
             return (
-                offer_arguments["energy"] <=
-                self.state.energy_to_sell_dict[time_slot] +
-                self.state.offered_sell_kWh[time_slot])
-        return (
-            offer_arguments["energy"] <=
-            self.state.energy_to_sell_dict[time_slot])
+                offer_arguments["energy"]
+                <= self.state.energy_to_sell_dict[time_slot]
+                + self.state.offered_sell_kWh[time_slot]
+            )
+        return offer_arguments["energy"] <= self.state.energy_to_sell_dict[time_slot]
 
     def _offer_impl(self, arguments, response_channel):
         try:
             offer_arguments = {
-                k: v for k, v in arguments.items() if k not in ["transaction_id", "time_slot"]}
+                k: v for k, v in arguments.items() if k not in ["transaction_id", "time_slot"]
+            }
 
             replace_existing = offer_arguments.pop("replace_existing", True)
             market = self._get_market_from_command_argument(arguments)
             assert self.can_offer_be_posted(market.time_slot, arguments)
-            offer = self.post_offer(
-                market, replace_existing=replace_existing, **offer_arguments)
+            offer = self.post_offer(market, replace_existing=replace_existing, **offer_arguments)
 
             self.state.reset_offered_sell_energy(
-                self.offers.open_offer_energy(market.id), market.time_slot)
+                self.offers.open_offer_energy(market.id), market.time_slot
+            )
 
             self.redis.publish_json(
                 response_channel,
-                {"command": "offer", "status": "ready",
-                 "market_type": market.type_name,
-                 "offer": offer.to_json_string(),
-                 "transaction_id": arguments.get("transaction_id")})
+                {
+                    "command": "offer",
+                    "status": "ready",
+                    "market_type": market.type_name,
+                    "offer": offer.to_json_string(),
+                    "transaction_id": arguments.get("transaction_id"),
+                },
+            )
         except Exception:
-            logging.exception("Error when handling offer create on area %s: Offer Arguments: %s",
-                              self.device.name, arguments)
+            logging.exception(
+                "Error when handling offer create on area %s: Offer Arguments: %s",
+                self.device.name,
+                arguments,
+            )
             self.redis.publish_json(
                 response_channel,
-                {"command": "offer", "status": "error",
-                 "market_type": market.type_name,
-                 "error_message": f"Error when handling offer create "
-                                  f"on area {self.device.name} with arguments {arguments}.",
-                 "transaction_id": arguments.get("transaction_id")})
+                {
+                    "command": "offer",
+                    "status": "error",
+                    "market_type": market.type_name,
+                    "error_message": f"Error when handling offer create "
+                    f"on area {self.device.name} with arguments {arguments}.",
+                    "transaction_id": arguments.get("transaction_id"),
+                },
+            )
 
     def list_bids(self, payload: Dict) -> None:
         """Callback for list bids Redis endpoint."""
         self._get_transaction_id(payload)
         response_channel = self.channel_names.list_bids_response
         if not ExternalStrategyConnectionManager.check_for_connected_and_reply(
-                self.redis, response_channel, self.connected):
+            self.redis, response_channel, self.connected
+        ):
             return
         arguments = json.loads(payload["data"])
-        self.pending_requests.append(
-            IncomingRequest("list_bids", arguments, response_channel))
+        self.pending_requests.append(IncomingRequest("list_bids", arguments, response_channel))
 
     def _list_bids_impl(self, arguments, response_channel):
         try:
             market = self._get_market_from_command_argument(arguments)
-            response = {"command": "list_bids", "status": "ready",
-                        "bid_list": self.filtered_market_bids(market),
-                        "transaction_id": arguments.get("transaction_id")}
+            response = {
+                "command": "list_bids",
+                "status": "ready",
+                "bid_list": self.filtered_market_bids(market),
+                "transaction_id": arguments.get("transaction_id"),
+            }
         except Exception:
             logging.exception("Error when handling list bids on area %s", self.device.name)
-            response = {"command": "list_bids", "status": "error",
-                        "error_message": f"Error when listing bids on area {self.device.name}.",
-                        "transaction_id": arguments.get("transaction_id")}
+            response = {
+                "command": "list_bids",
+                "status": "error",
+                "error_message": f"Error when listing bids on area {self.device.name}.",
+                "transaction_id": arguments.get("transaction_id"),
+            }
         self.redis.publish_json(response_channel, response)
 
     def delete_bid(self, payload: Dict) -> None:
@@ -257,7 +307,8 @@ class StorageExternalMixin(ExternalMixin):
         transaction_id = self._get_transaction_id(payload)
         response_channel = self.channel_names.delete_bid_response
         if not ExternalStrategyConnectionManager.check_for_connected_and_reply(
-                self.redis, response_channel, self.connected):
+            self.redis, response_channel, self.connected
+        ):
             return
         try:
             arguments = json.loads(payload["data"])
@@ -267,48 +318,64 @@ class StorageExternalMixin(ExternalMixin):
         except Exception as e:
             self.redis.publish_json(
                 response_channel,
-                {"command": "bid_delete",
-                 "error": "Incorrect delete bid request. Available parameters: (bid)."
-                          f"Exception: {str(e)}",
-                 "transaction_id": transaction_id}
+                {
+                    "command": "bid_delete",
+                    "error": "Incorrect delete bid request. Available parameters: (bid)."
+                    f"Exception: {str(e)}",
+                    "transaction_id": transaction_id,
+                },
             )
         else:
             self.pending_requests.append(
-                IncomingRequest("delete_bid", arguments, response_channel))
+                IncomingRequest("delete_bid", arguments, response_channel)
+            )
 
     def _delete_bid_impl(self, arguments, response_channel):
         try:
             market = self._get_market_from_command_argument(arguments)
             to_delete_bid_id = arguments.get("bid")
             deleted_bids = self.remove_bid_from_pending(market.id, bid_id=to_delete_bid_id)
-            self.state.reset_offered_buy_energy(self.posted_bid_energy(market.id),
-                                                market.time_slot)
+            self.state.reset_offered_buy_energy(
+                self.posted_bid_energy(market.id), market.time_slot
+            )
             self.redis.publish_json(
                 response_channel,
-                {"command": "bid_delete", "status": "ready", "deleted_bids": deleted_bids,
-                 "transaction_id": arguments.get("transaction_id")})
+                {
+                    "command": "bid_delete",
+                    "status": "ready",
+                    "deleted_bids": deleted_bids,
+                    "transaction_id": arguments.get("transaction_id"),
+                },
+            )
         except Exception:
-            logging.exception("Error when handling bid delete on area %s: Bid Arguments: %s",
-                              self.device.name, arguments)
+            logging.exception(
+                "Error when handling bid delete on area %s: Bid Arguments: %s",
+                self.device.name,
+                arguments,
+            )
             self.redis.publish_json(
                 response_channel,
-                {"command": "bid_delete", "status": "error",
-                 "error_message": "Error when handling bid delete "
-                                  f"on area {self.device.name} with arguments {arguments}.",
-                 "transaction_id": arguments.get("transaction_id")})
+                {
+                    "command": "bid_delete",
+                    "status": "error",
+                    "error_message": "Error when handling bid delete "
+                    f"on area {self.device.name} with arguments {arguments}.",
+                    "transaction_id": arguments.get("transaction_id"),
+                },
+            )
 
     def bid(self, payload: Dict) -> None:
         """Callback for bid Redis endpoint."""
         transaction_id = self._get_transaction_id(payload)
         required_args = {"price", "energy", "transaction_id"}
-        allowed_args = required_args.union({"replace_existing",
-                                            "time_slot",
-                                            "attributes",
-                                            "requirements"})
+        allowed_args = required_args.union(
+            {"replace_existing", "time_slot", "attributes", "requirements"}
+        )
 
         response_channel = self.channel_names.bid_response
         if not ExternalStrategyConnectionManager.check_for_connected_and_reply(
-                self.redis, response_channel, self.connected):
+            self.redis, response_channel, self.connected
+        ):
             return
         try:
             arguments = json.loads(payload["data"])
@@ -321,14 +388,17 @@ class StorageExternalMixin(ExternalMixin):
         except Exception:
             self.redis.publish_json(
                 response_channel,
-                {"command": "bid",
-                 "error": (
-                     "Incorrect bid request. "
-                     "Available parameters: ('price', 'energy', 'replace_existing')."),
-                 "transaction_id": transaction_id})
+                {
+                    "command": "bid",
+                    "error": (
+                        "Incorrect bid request. "
+                        "Available parameters: ('price', 'energy', 'replace_existing')."
+                    ),
+                    "transaction_id": transaction_id,
+                },
+            )
         else:
-            self.pending_requests.append(
-                IncomingRequest("bid", arguments, response_channel))
+            self.pending_requests.append(IncomingRequest("bid", arguments, response_channel))
 
     def _can_bid_be_posted(self, time_slot: DateTime, bid_arguments: Dict) -> bool:
         """Check that the energy being bid is <= than the energy available to be bought."""
@@ -337,9 +407,9 @@ class StorageExternalMixin(ExternalMixin):
         if replace_existing:
             # Do not consider previously bid energy, since those bids would be deleted
             return (
-                bid_arguments["energy"] <=
-                self.state.energy_to_buy_dict[time_slot] +
-                self.state.offered_buy_kWh[time_slot])
+                bid_arguments["energy"]
+                <= self.state.energy_to_buy_dict[time_slot] + self.state.offered_buy_kWh[time_slot]
+            )
         return bid_arguments["energy"] <= self.state.energy_to_buy_dict[time_slot]
 
     def _bid_impl(self, arguments: Dict, bid_response_channel: str) -> None:
@@ -350,34 +420,40 @@ class StorageExternalMixin(ExternalMixin):
             if filtered_fields:
                 response_message = (
                     "The following arguments are not supported for this market and have been "
-                    f"removed from your order: {filtered_fields}.")
+                    f"removed from your order: {filtered_fields}."
+                )
 
             replace_existing = arguments.get("replace_existing", True)
             market = self._get_market_from_command_argument(arguments)
             assert self._can_bid_be_posted(market.time_slot, **arguments)
             bid = self.post_bid(
-                market,
-                arguments["price"],
-                arguments["energy"],
-                replace_existing=replace_existing
+                market, arguments["price"], arguments["energy"], replace_existing=replace_existing
             )
-            self.state.reset_offered_buy_energy(self.posted_bid_energy(market.id),
-                                                market.time_slot)
+            self.state.reset_offered_buy_energy(
+                self.posted_bid_energy(market.id), market.time_slot
+            )
             response = {
                 "command": "bid",
                 "status": "ready",
                 "bid": bid.to_json_string(),
                 "market_type": market.type_name,
                 "transaction_id": arguments.get("transaction_id"),
-                "message": response_message}
+                "message": response_message,
+            }
         except Exception:
-            logging.exception("Error when handling bid create on area %s: Bid Arguments: %s",
-                              self.device.name, arguments)
-            response = {"command": "bid", "status": "error",
-                        "market_type": market.type_name,
-                        "error_message": "Error when handling bid create "
-                                         f"on area {self.device.name} with arguments {arguments}.",
-                        "transaction_id": arguments.get("transaction_id")}
+            logging.exception(
+                "Error when handling bid create on area %s: Bid Arguments: %s",
+                self.device.name,
+                arguments,
+            )
+            response = {
+                "command": "bid",
+                "status": "error",
+                "market_type": market.type_name,
+                "error_message": "Error when handling bid create "
+                f"on area {self.device.name} with arguments {arguments}.",
+                "transaction_id": arguments.get("transaction_id"),
+            }
 
         self.redis.publish_json(bid_response_channel, response)
 
@@ -396,8 +472,9 @@ class StorageExternalMixin(ExternalMixin):
         self._reject_all_pending_requests()
         self._update_connection_status()
         if not self.should_use_default_strategy:
-            self.state.add_default_values_to_state_profiles([
-                self.spot_market_time_slot, *self.area.future_market_time_slots])
+            self.state.add_default_values_to_state_profiles(
+                [self.spot_market_time_slot, *self.area.future_market_time_slots]
+            )
             self._cycle_state()
 
             if not self.is_aggregator_controlled:
@@ -443,49 +520,62 @@ class StorageExternalMixin(ExternalMixin):
     def _delete_offer_aggregator(self, arguments: Dict) -> Dict:
         market = self._get_market_from_command_argument(arguments)
         if arguments.get("offer") and not self.offers.is_offer_posted(
-                market.id, arguments["offer"]):
+            market.id, arguments["offer"]
+        ):
             raise Exception("Offer_id is not associated with any posted offer.")
 
         try:
             market = self._get_market_from_command_argument(arguments)
             to_delete_offer_id = arguments.get("offer")
             deleted_offers = self.offers.remove_offer_from_cache_and_market(
-                market, to_delete_offer_id)
+                market, to_delete_offer_id
+            )
 
             self.state.reset_offered_sell_energy(
-                self.offers.open_offer_energy(market.id), market.time_slot)
+                self.offers.open_offer_energy(market.id), market.time_slot
+            )
 
             response = {
-                "command": "offer_delete", "status": "ready",
+                "command": "offer_delete",
+                "status": "ready",
                 "deleted_offers": deleted_offers,
                 "area_uuid": self.device.uuid,
-                "transaction_id": arguments.get("transaction_id")
+                "transaction_id": arguments.get("transaction_id"),
             }
         except Exception:
             response = {
-                "command": "offer_delete", "status": "error",
+                "command": "offer_delete",
+                "status": "error",
                 "area_uuid": self.device.uuid,
                 "error_message": f"Error when handling offer delete "
-                                 f"on area {self.device.name} with arguments {arguments}.",
-                "transaction_id": arguments.get("transaction_id")}
+                f"on area {self.device.name} with arguments {arguments}.",
+                "transaction_id": arguments.get("transaction_id"),
+            }
         return response
 
     def _list_offers_aggregator(self, arguments: Dict) -> Dict:
         try:
             market = self._get_market_from_command_argument(arguments)
-            filtered_offers = [{"id": v.id, "price": v.price, "energy": v.energy}
-                               for _, v in market.get_offers().items()
-                               if v.seller == self.device.name]
+            filtered_offers = [
+                {"id": v.id, "price": v.price, "energy": v.energy}
+                for _, v in market.get_offers().items()
+                if v.seller == self.device.name
+            ]
             response = {
-                "command": "list_offers", "status": "ready", "offer_list": filtered_offers,
+                "command": "list_offers",
+                "status": "ready",
+                "offer_list": filtered_offers,
                 "area_uuid": self.device.uuid,
-                "transaction_id": arguments.get("transaction_id")}
+                "transaction_id": arguments.get("transaction_id"),
+            }
         except Exception:
             response = {
-                "command": "list_offers", "status": "error",
+                "command": "list_offers",
+                "status": "error",
                 "area_uuid": self.device.uuid,
                 "error_message": f"Error when listing offers on area {self.device.name}.",
-                "transaction_id": arguments.get("transaction_id")}
+                "transaction_id": arguments.get("transaction_id"),
+            }
         return response
 
     def _offer_aggregator(self, arguments: Dict) -> Dict:
@@ -494,13 +584,13 @@ class StorageExternalMixin(ExternalMixin):
         if filtered_fields:
             response_message = (
                 "The following arguments are not supported for this market and have been "
-                f"removed from your order: {filtered_fields}.")
+                f"removed from your order: {filtered_fields}."
+            )
 
         required_args = {"price", "energy", "type", "transaction_id"}
-        allowed_args = required_args.union({"replace_existing",
-                                            "time_slot",
-                                            "attributes",
-                                            "requirements"})
+        allowed_args = required_args.union(
+            {"replace_existing", "time_slot", "attributes", "requirements"}
+        )
 
         try:
             # Check that all required arguments have been provided
@@ -508,22 +598,25 @@ class StorageExternalMixin(ExternalMixin):
             # Check that every provided argument is allowed
             assert all(arg in allowed_args for arg in arguments.keys())
             market = self._get_market_from_command_argument(arguments)
-            time_slot = market.time_slot if market.time_slot else str_to_pendulum_datetime(
-                arguments["time_slot"])
+            time_slot = (
+                market.time_slot
+                if market.time_slot
+                else str_to_pendulum_datetime(arguments["time_slot"])
+            )
 
             offer_arguments = {
-                k: v for k, v in arguments.items()
-                if k not in ["transaction_id", "type"]}
+                k: v for k, v in arguments.items() if k not in ["transaction_id", "type"]
+            }
 
             assert self.can_offer_be_posted(time_slot, offer_arguments)
 
             replace_existing = offer_arguments.pop("replace_existing", True)
 
-            offer = self.post_offer(
-                market, replace_existing=replace_existing, **offer_arguments)
+            offer = self.post_offer(market, replace_existing=replace_existing, **offer_arguments)
 
             self.state.reset_offered_sell_energy(
-                self.offers.open_offer_energy(market.id), time_slot)
+                self.offers.open_offer_energy(market.id), time_slot
+            )
 
             response = {
                 "command": "offer",
@@ -532,15 +625,18 @@ class StorageExternalMixin(ExternalMixin):
                 "status": "ready",
                 "offer": offer.to_json_string(),
                 "transaction_id": arguments.get("transaction_id"),
-                "message": response_message}
+                "message": response_message,
+            }
         except Exception:
             response = {
-                "command": "offer", "status": "error",
+                "command": "offer",
+                "status": "error",
                 "market_type": market.type_name,
                 "area_uuid": self.device.uuid,
                 "error_message": "Error when handling offer create "
-                                 f"on area {self.device.name} with arguments {arguments}.",
-                "transaction_id": arguments.get("transaction_id")}
+                f"on area {self.device.name} with arguments {arguments}.",
+                "transaction_id": arguments.get("transaction_id"),
+            }
         return response
 
     def _bid_aggregator(self, arguments: Dict) -> Dict:
@@ -549,13 +645,13 @@ class StorageExternalMixin(ExternalMixin):
         if filtered_fields:
             response_message = (
                 "The following arguments are not supported for this market and have been "
-                f"removed from your order: {filtered_fields}.")
+                f"removed from your order: {filtered_fields}."
+            )
 
         required_args = {"price", "energy", "type", "transaction_id"}
-        allowed_args = required_args.union({"replace_existing",
-                                            "time_slot",
-                                            "attributes",
-                                            "requirements"})
+        allowed_args = required_args.union(
+            {"replace_existing", "time_slot", "attributes", "requirements"}
+        )
 
         try:
             # Check that all required arguments have been provided
@@ -564,8 +660,11 @@ class StorageExternalMixin(ExternalMixin):
             assert all(arg in allowed_args for arg in arguments.keys())
 
             market = self._get_market_from_command_argument(arguments)
-            time_slot = market.time_slot if market.time_slot else str_to_pendulum_datetime(
-                arguments["time_slot"])
+            time_slot = (
+                market.time_slot
+                if market.time_slot
+                else str_to_pendulum_datetime(arguments["time_slot"])
+            )
 
             assert self._can_bid_be_posted(time_slot, arguments)
 
@@ -575,26 +674,29 @@ class StorageExternalMixin(ExternalMixin):
                 arguments["price"],
                 arguments["energy"],
                 replace_existing=replace_existing,
-                time_slot=time_slot
+                time_slot=time_slot,
             )
 
-            self.state.reset_offered_buy_energy(
-                self.posted_bid_energy(market.id), time_slot)
+            self.state.reset_offered_buy_energy(self.posted_bid_energy(market.id), time_slot)
             response = {
-                "command": "bid", "status": "ready",
+                "command": "bid",
+                "status": "ready",
                 "bid": bid.to_json_string(),
                 "market_type": market.type_name,
                 "area_uuid": self.device.uuid,
                 "transaction_id": arguments.get("transaction_id"),
-                "message": response_message}
+                "message": response_message,
+            }
         except Exception:
             response = {
-                "command": "bid", "status": "error",
+                "command": "bid",
+                "status": "error",
                 "market_type": market.type_name,
                 "area_uuid": self.device.uuid,
                 "error_message": "Error when handling bid create "
-                                 f"on area {self.device.name} with arguments {arguments}.",
-                "transaction_id": arguments.get("transaction_id")}
+                f"on area {self.device.name} with arguments {arguments}.",
+                "transaction_id": arguments.get("transaction_id"),
+            }
         return response
 
     def _delete_bid_aggregator(self, arguments: Dict) -> Dict:
@@ -602,26 +704,34 @@ class StorageExternalMixin(ExternalMixin):
         market = self._get_market_from_command_argument(arguments)
         if arguments.get("bid") and not self.is_bid_posted(market, arguments["bid"]):
             return {
-                "command": "bid_delete", "status": "error",
+                "command": "bid_delete",
+                "status": "error",
                 "error_message": "Bid_id is not associated with any posted bid.",
                 "area_uuid": self.device.uuid,
-                "transaction_id": arguments.get("transaction_id")}
+                "transaction_id": arguments.get("transaction_id"),
+            }
         try:
             to_delete_bid_id = arguments.get("bid")
             deleted_bids = self.remove_bid_from_pending(market.id, bid_id=to_delete_bid_id)
             self.state.reset_offered_buy_energy(
-                self.posted_bid_energy(market.id), market.time_slot)
+                self.posted_bid_energy(market.id), market.time_slot
+            )
             response = {
-                "command": "bid_delete", "status": "ready", "deleted_bids": deleted_bids,
+                "command": "bid_delete",
+                "status": "ready",
+                "deleted_bids": deleted_bids,
                 "area_uuid": self.device.uuid,
-                "transaction_id": arguments.get("transaction_id")}
+                "transaction_id": arguments.get("transaction_id"),
+            }
         except Exception:
             response = {
-                "command": "bid_delete", "status": "error",
+                "command": "bid_delete",
+                "status": "error",
                 "area_uuid": self.device.uuid,
                 "error_message": "Error when handling bid delete "
-                                 f"on area {self.device.name} with arguments {arguments}.",
-                "transaction_id": arguments.get("transaction_id")}
+                f"on area {self.device.name} with arguments {arguments}.",
+                "transaction_id": arguments.get("transaction_id"),
+            }
         return response
 
     def _list_bids_aggregator(self, arguments: Dict) -> Dict:
@@ -629,17 +739,21 @@ class StorageExternalMixin(ExternalMixin):
         try:
             market = self._get_market_from_command_argument(arguments)
             response = {
-                "command": "list_bids", "status": "ready",
+                "command": "list_bids",
+                "status": "ready",
                 "bid_list": self.filtered_market_bids(market),
                 "area_uuid": self.device.uuid,
-                "transaction_id": arguments.get("transaction_id")}
+                "transaction_id": arguments.get("transaction_id"),
+            }
         except Exception:
             logging.exception("Error when handling list bids on area %s", self.device.name)
             response = {
-                "command": "list_bids", "status": "error",
+                "command": "list_bids",
+                "status": "error",
                 "area_uuid": self.device.uuid,
                 "error_message": f"Error when listing bids on area {self.device.name}.",
-                "transaction_id": arguments.get("transaction_id")}
+                "transaction_id": arguments.get("transaction_id"),
+            }
         return response
 
 

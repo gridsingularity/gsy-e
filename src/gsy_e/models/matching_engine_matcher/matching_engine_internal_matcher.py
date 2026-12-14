@@ -3,28 +3,32 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 from gsy_framework.constants_limits import ConstSettings
 from gsy_framework.enums import AvailableMarketTypes, BidOfferMatchAlgoEnum
-from gsy_framework.matching_algorithms import (AttributedMatchingAlgorithm,
-                                               PayAsBidMatchingAlgorithm,
-                                               PayAsClearMatchingAlgorithm)
+from gsy_framework.matching_algorithms import (
+    AttributedMatchingAlgorithm,
+    PayAsBidMatchingAlgorithm,
+    PayAsClearMatchingAlgorithm,
+)
 
 from gsy_e.gsy_e_core.exceptions import WrongMarketTypeException
 from gsy_e.gsy_e_core.market_counters import FutureMarketCounter
-from gsy_e.models.matching_engine_matcher.matching_engine_matcher_interface import \
-    MatchingEngineMatcherInterface
+from gsy_e.models.matching_engine_matcher.matching_engine_matcher_interface import (
+    MatchingEngineMatcherInterface,
+)
 
 
 class MatchingEngineInternalMatcher(MatchingEngineMatcherInterface):
@@ -50,28 +54,31 @@ class MatchingEngineInternalMatcher(MatchingEngineMatcherInterface):
         :raises:
             WrongMarketTypeException
         """
-        if (ConstSettings.MASettings.BID_OFFER_MATCH_TYPE ==
-                BidOfferMatchAlgoEnum.PAY_AS_BID.value):
+        if ConstSettings.MASettings.BID_OFFER_MATCH_TYPE == BidOfferMatchAlgoEnum.PAY_AS_BID.value:
             return PayAsBidMatchingAlgorithm()
-        if (ConstSettings.MASettings.BID_OFFER_MATCH_TYPE ==
-                BidOfferMatchAlgoEnum.PAY_AS_CLEAR.value):
+        if (
+            ConstSettings.MASettings.BID_OFFER_MATCH_TYPE
+            == BidOfferMatchAlgoEnum.PAY_AS_CLEAR.value
+        ):
             return PayAsClearMatchingAlgorithm()
-        if (ConstSettings.MASettings.BID_OFFER_MATCH_TYPE ==
-                BidOfferMatchAlgoEnum.DOF.value):
+        if ConstSettings.MASettings.BID_OFFER_MATCH_TYPE == BidOfferMatchAlgoEnum.DOF.value:
             return AttributedMatchingAlgorithm()
-        raise WrongMarketTypeException("Wrong market type setting flag "
-                                       f"{ConstSettings.MASettings.MARKET_TYPE}")
+        raise WrongMarketTypeException(
+            "Wrong market type setting flag " f"{ConstSettings.MASettings.MARKET_TYPE}"
+        )
 
     def match_recommendations(self, **kwargs):
         """Request trade recommendations and match them in the relevant market."""
         for area_uuid, area_data in self.area_uuid_markets_mapping.items():
-            markets = [*area_data[AvailableMarketTypes.SPOT],
-                       *area_data[AvailableMarketTypes.SETTLEMENT]]
-            if self._future_market_counter.is_time_for_clearing(
-                    area_data["current_time"]):
+            markets = [
+                *area_data[AvailableMarketTypes.SPOT],
+                *area_data[AvailableMarketTypes.SETTLEMENT],
+            ]
+            if self._future_market_counter.is_time_for_clearing(area_data["current_time"]):
                 markets.append(area_data[AvailableMarketTypes.FUTURE])
-            self._match_recommendations(area_uuid, area_data, markets,
-                                        self._get_matches_recommendations)
+            self._match_recommendations(
+                area_uuid, area_data, markets, self._get_matches_recommendations
+            )
         self.area_uuid_markets_mapping = {}
 
     def event_tick(self, **kwargs) -> None:

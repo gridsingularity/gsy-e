@@ -3,24 +3,26 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 from abc import ABC, abstractmethod
 from typing import Dict, List, Callable
 
 
 class MatchingEngineMatcherInterface(ABC):
     """Interface for matching engine matchers' public methods."""
+
     def __init__(self):
         self.area_uuid_markets_mapping: Dict[str, Dict] = {}
 
@@ -45,8 +47,9 @@ class MatchingEngineMatcherInterface(ABC):
         """Handler for the finish event."""
 
     @staticmethod
-    def _match_recommendations(area_uuid: str, area_data: Dict, markets: List,
-                               get_matches_recommendations: Callable) -> None:
+    def _match_recommendations(
+        area_uuid: str, area_data: Dict, markets: List, get_matches_recommendations: Callable
+    ) -> None:
         """Request trade recommendations and match them in the relevant market."""
         for market in markets:
             if not market:
@@ -61,7 +64,9 @@ class MatchingEngineMatcherInterface(ABC):
                 data = {
                     area_uuid: {
                         time_slot: {**orders_data, "current_time": area_data["current_time"]}
-                        for time_slot, orders_data in orders.items()}}
+                        for time_slot, orders_data in orders.items()
+                    }
+                }
                 bid_offer_pairs = get_matches_recommendations(data)
                 if not bid_offer_pairs:
                     break

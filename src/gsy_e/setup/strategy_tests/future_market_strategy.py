@@ -3,18 +3,19 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 import os
 from gsy_framework.constants_limits import ConstSettings
 
@@ -33,11 +34,11 @@ current_dir = os.path.dirname(__file__)
 
 def get_setup(config):
     ConstSettings.MASettings.MARKET_TYPE = 2
-    ConstSettings.FutureMarketSettings.FUTURE_MARKET_DURATION_HOURS = (
-        get_var_from_env("FUTURE_MARKET_DURATION_HOURS", 1)
+    ConstSettings.FutureMarketSettings.FUTURE_MARKET_DURATION_HOURS = get_var_from_env(
+        "FUTURE_MARKET_DURATION_HOURS", 1
     )
-    ConstSettings.FutureMarketSettings.FUTURE_MARKET_CLEARING_INTERVAL_MINUTES = (
-        get_var_from_env("FUTURE_MARKET_CLEARING_INTERVAL_MINUTES", 5)
+    ConstSettings.FutureMarketSettings.FUTURE_MARKET_CLEARING_INTERVAL_MINUTES = get_var_from_env(
+        "FUTURE_MARKET_CLEARING_INTERVAL_MINUTES", 5
     )
     FutureTemplateStrategiesConstants.UPDATE_INTERVAL_MIN = get_var_from_env(
         "UPDATE_INTERVAL_MIN", 5
@@ -45,9 +46,7 @@ def get_setup(config):
     FutureTemplateStrategiesConstants.INITIAL_BUYING_RATE = get_var_from_env(
         "INITIAL_BUYING_RATE", 0
     )
-    FutureTemplateStrategiesConstants.FINAL_BUYING_RATE = get_var_from_env(
-        "FINAL_BUYING_RATE", 50
-    )
+    FutureTemplateStrategiesConstants.FINAL_BUYING_RATE = get_var_from_env("FINAL_BUYING_RATE", 50)
     FutureTemplateStrategiesConstants.INITIAL_SELLING_RATE = get_var_from_env(
         "INITIAL_SELLING_RATE", 50
     )
@@ -58,31 +57,39 @@ def get_setup(config):
     area = Area(
         "Grid-Community",
         [
-            Area("House 1",
-                 [
-                     Area(
-                         "Load",
-                         strategy=LoadHoursStrategy(
-                             avg_power_W=100000,
-                             hrs_of_day=list(range(0, 24)),
-                             initial_buying_rate=3,
-                             final_buying_rate=24,
-                         ),
-                     ),
-                     Area(
-                         "PV", strategy=PVStrategy(
-                             panel_count=1, initial_selling_rate=47, final_selling_rate=25)
-                     ),
-                     Area(
-                         "ESS",
-                         strategy=StorageStrategy(
-                             initial_soc=50, battery_capacity_kWh=1000000,
-                             initial_selling_rate=47, final_selling_rate=25,
-                             initial_buying_rate=3, final_buying_rate=24)
-                     )
-                 ]
-                 )
-        ], config=config,
+            Area(
+                "House 1",
+                [
+                    Area(
+                        "Load",
+                        strategy=LoadHoursStrategy(
+                            avg_power_W=100000,
+                            hrs_of_day=list(range(0, 24)),
+                            initial_buying_rate=3,
+                            final_buying_rate=24,
+                        ),
+                    ),
+                    Area(
+                        "PV",
+                        strategy=PVStrategy(
+                            panel_count=1, initial_selling_rate=47, final_selling_rate=25
+                        ),
+                    ),
+                    Area(
+                        "ESS",
+                        strategy=StorageStrategy(
+                            initial_soc=50,
+                            battery_capacity_kWh=1000000,
+                            initial_selling_rate=47,
+                            final_selling_rate=25,
+                            initial_buying_rate=3,
+                            final_buying_rate=24,
+                        ),
+                    ),
+                ],
+            )
+        ],
+        config=config,
     )
 
     return area

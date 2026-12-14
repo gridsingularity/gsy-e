@@ -3,18 +3,19 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 # pylint: disable=too-many-arguments, too-many-locals, no-member
 from collections import UserDict
 from copy import deepcopy
@@ -43,6 +44,7 @@ class FutureMarketException(Exception):
 
 class FutureOrders(UserDict):
     """Special mapping object to keep track of a future market's orders."""
+
     def __init__(self, *args, **kwargs):
         self.slot_order_mapping = {}
         super().__init__(*args, **kwargs)
@@ -63,15 +65,25 @@ class FutureOrders(UserDict):
 class FutureMarkets(TwoSidedMarket):
     """Class responsible for future markets."""
 
-    def __init__(self, bc: Optional[NonBlockchainInterface] = None,
-                 notification_listener: Optional["AreaDispatcher"] = None,
-                 readonly: bool = False,
-                 grid_fee_type: int = ConstSettings.MASettings.GRID_FEE_TYPE,
-                 grid_fees: Optional[GridFee] = None,
-                 name: Optional[str] = None) -> None:
-        super().__init__(time_slot=None, bc=bc, notification_listener=notification_listener,
-                         readonly=readonly, grid_fee_type=grid_fee_type,
-                         grid_fees=grid_fees, name=name, in_sim_duration=True)
+    def __init__(
+        self,
+        bc: Optional[NonBlockchainInterface] = None,
+        notification_listener: Optional["AreaDispatcher"] = None,
+        readonly: bool = False,
+        grid_fee_type: int = ConstSettings.MASettings.GRID_FEE_TYPE,
+        grid_fees: Optional[GridFee] = None,
+        name: Optional[str] = None,
+    ) -> None:
+        super().__init__(
+            time_slot=None,
+            bc=bc,
+            notification_listener=notification_listener,
+            readonly=readonly,
+            grid_fee_type=grid_fee_type,
+            grid_fees=grid_fees,
+            name=name,
+            in_sim_duration=True,
+        )
 
         self._offers = FutureOrders()
         self._bids = FutureOrders()
@@ -115,8 +127,10 @@ class FutureMarkets(TwoSidedMarket):
         return mapping
 
     def __repr__(self):  # pragma: no cover
-        return (f"<{self._class_name} bids:{self.slot_bid_mapping}"
-                f"offer: {self.slot_offer_mapping} trades: {self.slot_trade_mapping}>")
+        return (
+            f"<{self._class_name} bids:{self.slot_bid_mapping}"
+            f"offer: {self.slot_offer_mapping} trades: {self.slot_trade_mapping}>"
+        )
 
     @property
     def _debug_log_market_type_identifier(self) -> str:
@@ -140,7 +154,8 @@ class FutureMarkets(TwoSidedMarket):
             "id": self.id,
             "duration_min": GlobalConfig.slot_length.minutes,
             "time_slots": self.market_time_slots_str,
-            "type_name": self.type_name}
+            "type_name": self.type_name,
+        }
 
     def orders_per_slot(self) -> Dict[str, Dict]:
         """Return all orders in the market per time slot."""
@@ -156,14 +171,13 @@ class FutureMarkets(TwoSidedMarket):
             if time_slot not in orders_dict:
                 orders_dict[time_slot] = {"bids": [], "offers": []}
             orders_dict[time_slot]["offers"].extend(
-                [offer.serializable_dict() for offer in offers_list])
+                [offer.serializable_dict() for offer in offers_list]
+            )
         return orders_dict
 
     @staticmethod
     def _remove_old_orders_from_list(order_list: List, current_market_time_slot: DateTime) -> List:
-        return [
-            order for order in order_list if order.time_slot > current_market_time_slot
-        ]
+        return [order for order in order_list if order.time_slot > current_market_time_slot]
 
     def _expire_orders(self, orders: "FutureOrders", current_market_time_slot: DateTime) -> None:
         """Remove old orders (time_slot in the past)."""
@@ -177,18 +191,18 @@ class FutureMarkets(TwoSidedMarket):
             if time_slot <= current_market_time_slot:
                 del orders.slot_order_mapping[time_slot]
 
-    def delete_orders_in_old_future_markets(self, last_slot_to_be_deleted: DateTime
-                                            ) -> None:
+    def delete_orders_in_old_future_markets(self, last_slot_to_be_deleted: DateTime) -> None:
         """Delete order and trade buffers."""
         self._expire_orders(self.offers, last_slot_to_be_deleted)
         self._expire_orders(self.bids, last_slot_to_be_deleted)
 
         self.offer_history = self._remove_old_orders_from_list(
-            self.offer_history, last_slot_to_be_deleted)
+            self.offer_history, last_slot_to_be_deleted
+        )
         self.bid_history = self._remove_old_orders_from_list(
-            self.bid_history, last_slot_to_be_deleted)
-        self.trades = self._remove_old_orders_from_list(
-            self.trades, last_slot_to_be_deleted)
+            self.bid_history, last_slot_to_be_deleted
+        )
+        self.trades = self._remove_old_orders_from_list(self.trades, last_slot_to_be_deleted)
 
     @staticmethod
     def _calculate_closing_time(delivery_time: DateTime) -> DateTime:
@@ -206,28 +220,31 @@ class FutureMarkets(TwoSidedMarket):
     def _get_end_time(current_time: DateTime) -> DateTime:
         """Return time when the market block ends."""
         return current_time.add(
-            hours=ConstSettings.FutureMarketSettings.FUTURE_MARKET_DURATION_HOURS)
+            hours=ConstSettings.FutureMarketSettings.FUTURE_MARKET_DURATION_HOURS
+        )
 
     def _create_future_market_slots(
-            self, config: "SimulationConfig", current_market_time_slot: DateTime
+        self, config: "SimulationConfig", current_market_time_slot: DateTime
     ) -> List[DateTime]:
         future_time_slot = self._get_start_time(current_market_time_slot, config)
         end_time = self._get_end_time(current_market_time_slot)
         created_market_slots = []
         while future_time_slot <= end_time:
             market_close_time = self._calculate_closing_time(future_time_slot)
-            if (future_time_slot not in self.slot_bid_mapping and
-                    is_time_slot_in_simulation_duration(future_time_slot, config) and
-                    market_close_time > current_market_time_slot):
+            if (
+                future_time_slot not in self.slot_bid_mapping
+                and is_time_slot_in_simulation_duration(future_time_slot, config)
+                and market_close_time > current_market_time_slot
+            ):
                 self.bids.slot_order_mapping[future_time_slot] = []
                 self.offers.slot_order_mapping[future_time_slot] = []
                 created_market_slots.append(future_time_slot)
-            future_time_slot = (
-                future_time_slot + self._get_market_slot_duration(config))
+            future_time_slot = future_time_slot + self._get_market_slot_duration(config)
         return created_market_slots
 
-    def create_future_market_slots(self, current_market_time_slot: DateTime,
-                                   config: "SimulationConfig") -> List[DateTime]:
+    def create_future_market_slots(
+        self, current_market_time_slot: DateTime, config: "SimulationConfig"
+    ) -> List[DateTime]:
         """Add sub dicts in order dictionaries for future market slots."""
         if not ConstSettings.FutureMarketSettings.FUTURE_MARKET_DURATION_HOURS:
             return []
@@ -237,40 +254,65 @@ class FutureMarkets(TwoSidedMarket):
         return created_future_slots
 
     @lock_market_action
-    def bid(self, price: float, energy: float, buyer: TraderDetails,
-            bid_id: Optional[str] = None,
-            original_price: Optional[float] = None,
-            adapt_price_with_fees: bool = True,
-            add_to_history: bool = True,
-            dispatch_event: bool = True,
-            time_slot: Optional[DateTime] = None) -> Bid:
+    def bid(
+        self,
+        price: float,
+        energy: float,
+        buyer: TraderDetails,
+        bid_id: Optional[str] = None,
+        original_price: Optional[float] = None,
+        adapt_price_with_fees: bool = True,
+        add_to_history: bool = True,
+        dispatch_event: bool = True,
+        time_slot: Optional[DateTime] = None,
+    ) -> Bid:
         """Call superclass bid and buffer returned bid object."""
         if not time_slot:
-            raise FutureMarketException("time_slot parameter was not provided for bid "
-                                        "method in future markets.")
-        bid = super().bid(price=price, energy=energy, buyer=buyer,
-                          bid_id=bid_id, original_price=original_price,
-                          add_to_history=add_to_history,
-                          adapt_price_with_fees=adapt_price_with_fees,
-                          dispatch_event=dispatch_event,
-                          time_slot=time_slot)
+            raise FutureMarketException(
+                "time_slot parameter was not provided for bid " "method in future markets."
+            )
+        bid = super().bid(
+            price=price,
+            energy=energy,
+            buyer=buyer,
+            bid_id=bid_id,
+            original_price=original_price,
+            add_to_history=add_to_history,
+            adapt_price_with_fees=adapt_price_with_fees,
+            dispatch_event=dispatch_event,
+            time_slot=time_slot,
+        )
         return bid
 
     @lock_market_action
-    def offer(self, price: float, energy: float, seller: TraderDetails,
-              offer_id: Optional[str] = None,
-              original_price: Optional[float] = None,
-              dispatch_event: bool = True,
-              adapt_price_with_fees: bool = True,
-              add_to_history: bool = True,
-              time_slot: Optional[DateTime] = None) -> Offer:
+    def offer(
+        self,
+        price: float,
+        energy: float,
+        seller: TraderDetails,
+        offer_id: Optional[str] = None,
+        original_price: Optional[float] = None,
+        dispatch_event: bool = True,
+        adapt_price_with_fees: bool = True,
+        add_to_history: bool = True,
+        time_slot: Optional[DateTime] = None,
+    ) -> Offer:
         """Call superclass offer and buffer returned offer object."""
         if not time_slot:
-            raise FutureMarketException("time_slot parameter was not provided for offer "
-                                        "method in future markets.")
-        offer = super().offer(price, energy, seller, offer_id, original_price,
-                              dispatch_event, adapt_price_with_fees, add_to_history,
-                              time_slot)
+            raise FutureMarketException(
+                "time_slot parameter was not provided for offer " "method in future markets."
+            )
+        offer = super().offer(
+            price,
+            energy,
+            seller,
+            offer_id,
+            original_price,
+            dispatch_event,
+            adapt_price_with_fees,
+            add_to_history,
+            time_slot,
+        )
         return offer
 
     @property
@@ -279,7 +321,8 @@ class FutureMarkets(TwoSidedMarket):
         return "Future Market"
 
     def set_open_market_slot_parameters(
-            self, current_market_slot: DateTime, created_market_slots: List[DateTime]):
+        self, current_market_slot: DateTime, created_market_slots: List[DateTime]
+    ):
         """Update the parameters of the newly opened market slots."""
         for market_slot in created_market_slots:
             if market_slot in self._open_market_slot_parameters:
@@ -287,9 +330,8 @@ class FutureMarkets(TwoSidedMarket):
 
             self._open_market_slot_parameters[market_slot] = MarketSlotParams(
                 delivery_start_time=market_slot,
-                delivery_end_time=(
-                        market_slot + self._get_market_slot_duration(None)),
-                opening_time=market_slot - duration(
-                    hours=ConstSettings.FutureMarketSettings.FUTURE_MARKET_DURATION_HOURS),
-                closing_time=self._calculate_closing_time(market_slot)
+                delivery_end_time=(market_slot + self._get_market_slot_duration(None)),
+                opening_time=market_slot
+                - duration(hours=ConstSettings.FutureMarketSettings.FUTURE_MARKET_DURATION_HOURS),
+                closing_time=self._calculate_closing_time(market_slot),
             )
