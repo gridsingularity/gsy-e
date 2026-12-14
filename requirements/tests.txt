@@ -270,7 +270,7 @@ openpyxl==3.0.10
     #   gsy-framework
 orderly-set==5.5.0
     # via deepdiff
-packaging==24.0
+packaging==26.4
     # via
     #   -r requirements/dev.txt
     #   behavex
@@ -413,7 +413,7 @@ referencing==0.37.0
     #   gsy-framework
     #   jsonschema
     #   jsonschema-specifications
-requests==2.31.0
+requests==2.34.2
     # via
     #   -r requirements/dev.txt
     #   geocoder

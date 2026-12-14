@@ -134,7 +134,7 @@ numpy==2.5.5
     # via -r requirements/base.in
 openpyxl==3.0.10
     # via gsy-framework
-packaging==24.0
+packaging==26.4
     # via
     #   gsy-framework
     #   plotly
@@ -201,7 +201,7 @@ referencing==0.37.0
     #   gsy-framework
     #   jsonschema
     #   jsonschema-specifications
-requests==2.31.0
+requests==2.34.2
     # via
     #   geocoder
     #   gsy-framework
