@@ -3,18 +3,19 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 import json
 import os
 import tempfile
@@ -28,10 +29,13 @@ from gsy_e import setup as d3a_setup
 from gsy_e.gsy_e_core import util
 from gsy_e.gsy_e_core.cli import available_simulation_scenarios
 from gsy_e.gsy_e_core.market_counters import FutureMarketCounter
-from gsy_e.gsy_e_core.util import (retry_function,
-                                   get_market_maker_rate_from_config,
-                                   export_default_settings_to_json_file, constsettings_to_dict,
-                                   convert_str_to_pause_after_interval)
+from gsy_e.gsy_e_core.util import (
+    retry_function,
+    get_market_maker_rate_from_config,
+    export_default_settings_to_json_file,
+    constsettings_to_dict,
+    convert_str_to_pause_after_interval,
+)
 
 
 class TestD3ACoreUtil:
@@ -51,8 +55,9 @@ class TestD3ACoreUtil:
         for path, _, files in os.walk(root_path):
             for name in files:
                 if name.endswith(".py") and name != "__init__.py":
-                    module_name = os.path.join(path, name[:-3]).\
-                        replace(root_path, "").replace("/", ".")
+                    module_name = (
+                        os.path.join(path, name[:-3]).replace(root_path, "").replace("/", ".")
+                    )
                     file_list.append(module_name)
         assert set(file_list) == set(available_simulation_scenarios)
 
@@ -77,9 +82,7 @@ class TestD3ACoreUtil:
         assert get_market_maker_rate_from_config(None, 2) == 2
         market = MagicMock()
         market.time_slot = datetime(year=2019, month=2, day=3)
-        GlobalConfig.market_maker_rate = {
-            datetime(year=2019, month=2, day=3): 321
-        }
+        GlobalConfig.market_maker_rate = {datetime(year=2019, month=2, day=3): 321}
         assert get_market_maker_rate_from_config(market, None) == 321
         GlobalConfig.market_maker_rate = 4321
         assert get_market_maker_rate_from_config(market, None) == 4321
@@ -112,25 +115,34 @@ class TestD3ACoreUtil:
     @staticmethod
     def test_constsettings_to_dict():
         settings_dict = constsettings_to_dict()
-        assert (settings_dict["GeneralSettings"]["DEFAULT_MARKET_MAKER_RATE"] ==
-                ConstSettings.GeneralSettings.DEFAULT_MARKET_MAKER_RATE)
-        assert (settings_dict["AreaSettings"]["PERCENTAGE_FEE_LIMIT"] ==
-                ConstSettings.AreaSettings.PERCENTAGE_FEE_LIMIT)
-        assert (settings_dict["StorageSettings"]["CAPACITY"] ==
-                ConstSettings.StorageSettings.CAPACITY)
-        assert (settings_dict["MASettings"]["MARKET_TYPE"] ==
-                ConstSettings.MASettings.MARKET_TYPE)
+        assert (
+            settings_dict["GeneralSettings"]["DEFAULT_MARKET_MAKER_RATE"]
+            == ConstSettings.GeneralSettings.DEFAULT_MARKET_MAKER_RATE
+        )
+        assert (
+            settings_dict["AreaSettings"]["PERCENTAGE_FEE_LIMIT"]
+            == ConstSettings.AreaSettings.PERCENTAGE_FEE_LIMIT
+        )
+        assert (
+            settings_dict["StorageSettings"]["CAPACITY"] == ConstSettings.StorageSettings.CAPACITY
+        )
+        assert settings_dict["MASettings"]["MARKET_TYPE"] == ConstSettings.MASettings.MARKET_TYPE
 
     @staticmethod
-    @patch("gsy_framework.constants_limits.ConstSettings.FutureMarketSettings."
-           "FUTURE_MARKET_DURATION_HOURS", 1)
+    @patch(
+        "gsy_framework.constants_limits.ConstSettings.FutureMarketSettings."
+        "FUTURE_MARKET_DURATION_HOURS",
+        1,
+    )
     def test_future_is_time_for_clearing_respects_clearing_interval():
         """Test the counter of future market clearing."""
-        with patch("gsy_framework.constants_limits.ConstSettings.FutureMarketSettings."
-                   "FUTURE_MARKET_CLEARING_INTERVAL_MINUTES", 15):
+        with patch(
+            "gsy_framework.constants_limits.ConstSettings.FutureMarketSettings."
+            "FUTURE_MARKET_CLEARING_INTERVAL_MINUTES",
+            15,
+        ):
             future_market_counter = FutureMarketCounter()
-            current_time = datetime(year=2021, month=11, day=2,
-                                    hour=1, minute=1, second=0)
+            current_time = datetime(year=2021, month=11, day=2, hour=1, minute=1, second=0)
             # When the _last_time_dispatched is None -> return True
             assert future_market_counter.is_time_for_clearing(current_time) is True
 
@@ -144,9 +156,11 @@ class TestD3ACoreUtil:
     @staticmethod
     def test_future_is_time_for_clearing_returns_false_if_future_market_is_disabled():
         """Test the counter of future market clearing."""
-        with patch("gsy_framework.constants_limits.ConstSettings.FutureMarketSettings."
-                   "FUTURE_MARKET_DURATION_HOURS", 0):
+        with patch(
+            "gsy_framework.constants_limits.ConstSettings.FutureMarketSettings."
+            "FUTURE_MARKET_DURATION_HOURS",
+            0,
+        ):
             future_market_counter = FutureMarketCounter()
-            current_time = datetime(year=2021, month=11, day=2,
-                                    hour=1, minute=1, second=0)
+            current_time = datetime(year=2021, month=11, day=2, hour=1, minute=1, second=0)
             assert future_market_counter.is_time_for_clearing(current_time) is False

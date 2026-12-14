@@ -3,18 +3,19 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 from enum import Enum
 from logging import getLogger
 from typing import Dict, Optional, TYPE_CHECKING
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
 
 class AssetType(Enum):
     """Enum class for defining the asset type"""
+
     PRODUCER = 0
     CONSUMER = 1
     PROSUMER = 2
@@ -57,8 +59,9 @@ class AreaBehaviorBase:
     def log(self):
         """Select the appropriate logger for the strategy logs"""
         if not self.owner:
-            log.warning("Logging without area in %s, using default logger",
-                        self.__class__.__name__)
+            log.warning(
+                "Logging without area in %s, using default logger", self.__class__.__name__
+            )
             return log
         return self._log
 
@@ -95,7 +98,8 @@ class AreaBehaviorBase:
         except AttributeError as ex:
             raise GSyException(
                 "Strategy does not have a state. "
-                "State is required to support save state functionality.") from ex
+                "State is required to support save state functionality."
+            ) from ex
 
     def restore_state(self, saved_state: Dict) -> None:
         """Restore the current state object of the strategy from dict format."""
@@ -104,7 +108,8 @@ class AreaBehaviorBase:
         except AttributeError as ex:
             raise GSyException(
                 "Strategy does not have a state. "
-                "State is required to support load state functionality.") from ex
+                "State is required to support load state functionality."
+            ) from ex
 
     @property
     def asset_type(self):

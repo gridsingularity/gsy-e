@@ -3,18 +3,19 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 import json
 import logging
 from collections.abc import Callable
@@ -87,8 +88,9 @@ class BlockingCommunicator(RedisCommunicator):
     def poll_until_response_received(self, response_received_callback: Callable):
         """Wait until response of send message was received."""
         start_time = time()
-        while not response_received_callback() and \
-                (time() - start_time < REDIS_PUBLISH_RESPONSE_TIMEOUT):
+        while not response_received_callback() and (
+            time() - start_time < REDIS_PUBLISH_RESPONSE_TIMEOUT
+        ):
             with self.lock:
                 self.pubsub.get_message(timeout=REDIS_POLL_TIMEOUT)
 
@@ -116,18 +118,20 @@ class ResettableCommunicator(RedisCommunicator):
 
     def sub_to_multiple_channels(self, channel_callback_dict: Dict):
         """Subscribe to multiple redis channels."""
-        assert self.thread is None, \
-            f"There has to be only one thread per ResettableCommunicator object, " \
+        assert self.thread is None, (
+            f"There has to be only one thread per ResettableCommunicator object, "
             f" thread {self.thread} already exists."
+        )
         self.pubsub.subscribe(**channel_callback_dict)
         thread = self.pubsub.run_in_thread(sleep_time=0.1, daemon=True)
         log.debug("Started ResettableCommunicator thread for multiple channels: %s", thread)
         self.thread = thread
 
     def sub_to_response(self, channel: str, callback: Callable):
-        assert self.thread is None, \
-            f"There has to be only one thread per ResettableCommunicator object, " \
+        assert self.thread is None, (
+            f"There has to be only one thread per ResettableCommunicator object, "
             f" thread {self.thread} already exists."
+        )
         thread = super().sub_to_response(channel, callback)
         self.thread = thread
 
@@ -179,8 +183,9 @@ class ExternalConnectionCommunicator(ResettableCommunicator):
         if not self.pubsub.subscribed:
             return
         thread = self.pubsub.run_in_thread(sleep_time=0.1, daemon=True)
-        log.debug("Started ExternalConnectionCommunicator thread for multiple channels: %s",
-                  thread)
+        log.debug(
+            "Started ExternalConnectionCommunicator thread for multiple channels: %s", thread
+        )
         self.thread = thread
 
     def sub_to_aggregator(self):
@@ -190,7 +195,7 @@ class ExternalConnectionCommunicator(ResettableCommunicator):
         channel_names = AggregatorChannels(gsy_e.constants.CONFIGURATION_ID, "")
         channel_callback_dict = {
             channel_names.batch_commands: self.aggregator.receive_batch_commands_callback,
-            channel_names.commands: self.aggregator.aggregator_callback
+            channel_names.commands: self.aggregator.aggregator_callback,
         }
         self.pubsub.psubscribe(**channel_callback_dict)
 
@@ -214,12 +219,17 @@ class RQExternalConnectionCommunicator(ExternalConnectionCommunicator, RQResetta
 
 def external_redis_communicator_factory(is_enabled: bool) -> ExternalConnectionCommunicator:
     """Return either a rq or pubsub based external communicator including aggregator utils."""
-    return (RQExternalConnectionCommunicator(is_enabled)
-            if gsy_e.constants.SEND_EVENTS_RESPONSES_TO_SDK_VIA_RQ
-            else ExternalConnectionCommunicator(is_enabled))
+    return (
+        RQExternalConnectionCommunicator(is_enabled)
+        if gsy_e.constants.SEND_EVENTS_RESPONSES_TO_SDK_VIA_RQ
+        else ExternalConnectionCommunicator(is_enabled)
+    )
 
 
 def matching_engine_redis_communicator_factory() -> ResettableCommunicator:
     """Return either a rq or pubsub based external communicator."""
-    return (RQResettableCommunicator()
-            if gsy_e.constants.SEND_EVENTS_RESPONSES_TO_SDK_VIA_RQ else ResettableCommunicator())
+    return (
+        RQResettableCommunicator()
+        if gsy_e.constants.SEND_EVENTS_RESPONSES_TO_SDK_VIA_RQ
+        else ResettableCommunicator()
+    )

@@ -2,16 +2,17 @@
 Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU
-General Public License as published by the Free Software Foundation, either version 3 of the
+Affero General Public License as published by the Free Software Foundation, either version 3 of the
 License, or (at your option) any later version.
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
 even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-General Public License for more details.
+Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License along with this program. If not,
-see <http://www.gnu.org/licenses/>.
+You should have received a copy of the GNU Affero General Public License along with this program.
+If not, see <http://www.gnu.org/licenses/>.
 """
+
 from typing import TYPE_CHECKING, List, Union, Optional
 
 from gsy_framework.constants_limits import ConstSettings
@@ -20,7 +21,10 @@ from pendulum import duration, DateTime
 from gsy_e.constants import FutureTemplateStrategiesConstants
 from gsy_e.models.base import AssetType
 from gsy_e.models.strategy.update_frequency import (
-    TemplateStrategyBidUpdater, TemplateStrategyOfferUpdater, TemplateStrategyUpdaterInterface)
+    TemplateStrategyBidUpdater,
+    TemplateStrategyOfferUpdater,
+    TemplateStrategyUpdaterInterface,
+)
 
 if TYPE_CHECKING:
     from gsy_e.models.area import Area
@@ -50,10 +54,9 @@ class FutureTemplateStrategyBidUpdater(TemplateStrategyBidUpdater):
 
     def time_for_price_update(self, strategy: "BaseStrategy", time_slot: DateTime) -> bool:
         """Check if the prices of bids/offers should be updated."""
-        return (
-                self._elapsed_seconds(strategy.area)
-                - self.market_slot_added_time_mapping[time_slot] >= (
-                        self.update_interval.seconds * self.update_counter[time_slot]))
+        return self._elapsed_seconds(strategy.area) - self.market_slot_added_time_mapping[
+            time_slot
+        ] >= (self.update_interval.seconds * self.update_counter[time_slot])
 
     def update(self, market: "FutureMarkets", strategy: "BaseStrategy") -> None:
         """Update the price of existing bids to reflect the new rates."""
@@ -88,10 +91,9 @@ class FutureTemplateStrategyOfferUpdater(TemplateStrategyOfferUpdater):
 
     def time_for_price_update(self, strategy: "BaseStrategy", time_slot: DateTime) -> bool:
         """Check if the prices of bids/offers should be updated."""
-        return (
-                self._elapsed_seconds(strategy.area)
-                - self.market_slot_added_time_mapping[time_slot] >= (
-                        self.update_interval.seconds * self.update_counter[time_slot]))
+        return self._elapsed_seconds(strategy.area) - self.market_slot_added_time_mapping[
+            time_slot
+        ] >= (self.update_interval.seconds * self.update_counter[time_slot])
 
     def update(self, market: "FutureMarkets", strategy: "BaseStrategy") -> None:
         """Update the price of existing offers to reflect the new rates."""
@@ -99,7 +101,8 @@ class FutureTemplateStrategyOfferUpdater(TemplateStrategyOfferUpdater):
             if self.time_for_price_update(strategy, time_slot):
                 if strategy.are_offers_posted(market.id):
                     strategy.update_offer_rates(
-                        market, self.get_updated_rate(time_slot), time_slot)
+                        market, self.get_updated_rate(time_slot), time_slot
+                    )
 
     def delete_past_state_values(self, current_market_time_slot: DateTime) -> None:
         """Delete irrelevant values from buffers for unneeded markets."""
@@ -110,6 +113,7 @@ class FutureMarketStrategyInterface:
     """Dummy/empty class that does not provide concrete implementation of the methods.
     Is needed in order to disable the implementation of the future market strategy
     when future markets are disabled by configuration."""
+
     def __init__(self, *args, **kwargs):
         pass
 
@@ -127,7 +131,7 @@ class FutureMarketStrategyInterface:
 
 
 def future_strategy_bid_updater_factory(
-        initial_buying_rate: float, final_buying_rate: float, asset_type: AssetType
+    initial_buying_rate: float, final_buying_rate: float, asset_type: AssetType
 ) -> Union[TemplateStrategyUpdaterInterface, FutureTemplateStrategyBidUpdater]:
     """
     Factory method for the bid updater, disables the updater if the strategy does not support bids
@@ -140,12 +144,13 @@ def future_strategy_bid_updater_factory(
             fit_to_limit=True,
             energy_rate_change_per_update=None,
             update_interval=duration(minutes=_update_interval),
-            rate_limit_object=min)
+            rate_limit_object=min,
+        )
     return TemplateStrategyUpdaterInterface()
 
 
 def future_strategy_offer_updater_factory(
-        initial_selling_rate: float, final_selling_rate: float, asset_type: AssetType
+    initial_selling_rate: float, final_selling_rate: float, asset_type: AssetType
 ) -> Union[TemplateStrategyUpdaterInterface, FutureTemplateStrategyOfferUpdater]:
     """
     Factory method for the offer updater, disables the updater if the strategy does not support
@@ -159,15 +164,22 @@ def future_strategy_offer_updater_factory(
             fit_to_limit=True,
             energy_rate_change_per_update=None,
             update_interval=duration(minutes=_update_interval),
-            rate_limit_object=max)
+            rate_limit_object=max,
+        )
     return TemplateStrategyUpdaterInterface()
 
 
 class FutureMarketStrategy(FutureMarketStrategyInterface):
     """Manages bid/offer trading strategy for the future markets, for a single asset."""
-    def __init__(self, asset_type: AssetType,
-                 initial_buying_rate: float, final_buying_rate: float,
-                 initial_selling_rate: float, final_selling_rate: float):
+
+    def __init__(
+        self,
+        asset_type: AssetType,
+        initial_buying_rate: float,
+        final_buying_rate: float,
+        initial_selling_rate: float,
+        final_selling_rate: float,
+    ):
         # pylint: disable=too-many-arguments
         """
         Args:
@@ -215,25 +227,32 @@ class FutureMarketStrategy(FutureMarketStrategyInterface):
                 self._post_producer_first_offer(strategy, time_slot, available_energy_kWh)
             elif strategy.asset_type == AssetType.PROSUMER:
                 available_energy_sell_kWh = strategy.state.get_available_energy_to_sell_kWh(
-                    time_slot)
+                    time_slot
+                )
                 available_energy_buy_kWh = strategy.state.get_available_energy_to_buy_kWh(
-                    time_slot)
+                    time_slot
+                )
                 first_offer = self._post_producer_first_offer(
-                    strategy, time_slot, available_energy_sell_kWh)
+                    strategy, time_slot, available_energy_sell_kWh
+                )
                 first_bid = self._post_consumer_first_bid(
-                    strategy, time_slot, available_energy_buy_kWh)
+                    strategy, time_slot, available_energy_buy_kWh
+                )
                 if first_offer:
                     strategy.state.register_energy_from_posted_offer(first_offer.energy, time_slot)
                 if first_bid:
                     strategy.state.register_energy_from_posted_bid(first_bid.energy, time_slot)
 
             else:
-                assert False, ("Strategy %s has to be producer or consumer to be able to "
-                               "participate in the future market.", strategy.owner.name)
+                assert False, (
+                    "Strategy %s has to be producer or consumer to be able to "
+                    "participate in the future market.",
+                    strategy.owner.name,
+                )
 
     def _post_consumer_first_bid(
-            self, strategy: "BaseStrategy", time_slot: DateTime,
-            available_buy_energy_kWh: float) -> Optional["Bid"]:
+        self, strategy: "BaseStrategy", time_slot: DateTime, available_buy_energy_kWh: float
+    ) -> Optional["Bid"]:
         if available_buy_energy_kWh <= 0.0:
             return None
         if strategy.get_posted_bids(strategy.area.future_markets, time_slot):
@@ -243,7 +262,7 @@ class FutureMarketStrategy(FutureMarketStrategyInterface):
             energy=available_buy_energy_kWh,
             price=available_buy_energy_kWh * self._bid_updater.get_updated_rate(time_slot),
             time_slot=time_slot,
-            replace_existing=False
+            replace_existing=False,
         )
         # update_counter has to be increased because the first price counts as a price update
         # pylint: disable=no-member
@@ -251,8 +270,8 @@ class FutureMarketStrategy(FutureMarketStrategyInterface):
         return bid
 
     def _post_producer_first_offer(
-            self, strategy: "BaseStrategy", time_slot: DateTime,
-            available_sell_energy_kWh: float) -> Optional["Offer"]:
+        self, strategy: "BaseStrategy", time_slot: DateTime, available_sell_energy_kWh: float
+    ) -> Optional["Offer"]:
         if available_sell_energy_kWh <= 0.0:
             return None
         if strategy.get_posted_offers(strategy.area.future_markets, time_slot):
@@ -262,7 +281,7 @@ class FutureMarketStrategy(FutureMarketStrategyInterface):
             replace_existing=False,
             energy=available_sell_energy_kWh,
             price=available_sell_energy_kWh * self._offer_updater.get_updated_rate(time_slot),
-            time_slot=time_slot
+            time_slot=time_slot,
         )
         # update_counter has to be increased because the first price counts as a price update
         # pylint: disable=no-member
@@ -309,9 +328,16 @@ def future_market_strategy_factory(asset_type: AssetType) -> FutureMarketStrateg
     final_selling_rate = FutureTemplateStrategiesConstants.FINAL_SELLING_RATE
     if ConstSettings.FutureMarketSettings.FUTURE_MARKET_DURATION_HOURS > 0:
         return FutureMarketStrategy(
-            asset_type, initial_buying_rate, final_buying_rate,
-            initial_selling_rate, final_selling_rate)
+            asset_type,
+            initial_buying_rate,
+            final_buying_rate,
+            initial_selling_rate,
+            final_selling_rate,
+        )
     return FutureMarketStrategyInterface(
-        asset_type, initial_buying_rate, final_buying_rate,
-        initial_selling_rate, final_selling_rate
+        asset_type,
+        initial_buying_rate,
+        final_buying_rate,
+        initial_selling_rate,
+        final_selling_rate,
     )

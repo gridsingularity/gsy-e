@@ -3,16 +3,16 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
@@ -56,9 +56,7 @@ class LoadHoursEnergyParameters:
         """Return dict with the current energy parameter values."""
         return {"avg_power_W": self.avg_power_W, "hrs_of_day": self.hrs_of_day}
 
-    def decrement_energy_requirement(
-        self, energy_kWh: float, time_slot: DateTime, area_name: str
-    ):
+    def decrement_energy_requirement(self, energy_kWh: float, time_slot: DateTime, area_name: str):
         """Decrease the energy requirements of the asset."""
         self.state.decrement_energy_requirement(
             purchased_energy_Wh=energy_kWh * 1000,
@@ -69,17 +67,13 @@ class LoadHoursEnergyParameters:
     def set_energy_measurement_kWh(self, time_slot: DateTime) -> None:
         """Set the (simulated) actual energy consumed by the device in a market slot."""
         energy_forecast_kWh = self.state.get_desired_energy_Wh(time_slot) / 1000
-        simulated_measured_energy_kWh = utils.compute_altered_energy(
-            energy_forecast_kWh
-        )
+        simulated_measured_energy_kWh = utils.compute_altered_energy(energy_forecast_kWh)
 
         self.state.set_energy_measurement_kWh(simulated_measured_energy_kWh, time_slot)
 
     def update_energy_requirement(self, time_slot):
         """Update the energy requirement and desired energy from the state class."""
-        self.energy_per_slot_Wh = convert_W_to_Wh(
-            self.avg_power_W, self._area.config.slot_length
-        )
+        self.energy_per_slot_Wh = convert_W_to_Wh(self.avg_power_W, self._area.config.slot_length)
         if self.allowed_operating_hours(time_slot):
             desired_energy_Wh = self.energy_per_slot_Wh
         else:
@@ -115,9 +109,7 @@ class LoadHoursEnergyParameters:
         self.hrs_of_day = hrs_of_day
 
         if not all(0 <= h <= 23 for h in hrs_of_day):
-            raise ValueError(
-                "Hrs_of_day list should contain integers between 0 and 23."
-            )
+            raise ValueError("Hrs_of_day list should contain integers between 0 and 23.")
 
 
 class DefinedLoadEnergyParameters(LoadHoursEnergyParameters):
@@ -131,9 +123,7 @@ class DefinedLoadEnergyParameters(LoadHoursEnergyParameters):
     ):
         super().__init__(avg_power_W=0, hrs_of_day=list(range(0, 24)))
 
-        self.energy_profile = profile_factory(
-            daily_load_profile, daily_load_profile_uuid
-        )
+        self.energy_profile = profile_factory(daily_load_profile, daily_load_profile_uuid)
         self.measurement_profile = profile_factory(None, daily_load_measurement_uuid)
         self.state = LoadState()
 
@@ -162,8 +152,7 @@ class DefinedLoadEnergyParameters(LoadHoursEnergyParameters):
             if GlobalConfig.is_canary_network():
                 return
             raise GSyException(
-                "Load tries to set its energy forecasted requirement "
-                "without a profile."
+                "Load tries to set its energy forecasted requirement " "without a profile."
             )
         load_energy_kwh = self.energy_profile.get_value(time_slot)
         if load_energy_kwh is None:
@@ -174,9 +163,7 @@ class DefinedLoadEnergyParameters(LoadHoursEnergyParameters):
                 gsy_e.constants.CONFIGURATION_ID,
             )
             load_energy_kwh = 0.0
-        self.state.set_desired_energy(
-            load_energy_kwh * 1000, time_slot, overwrite=False
-        )
+        self.state.set_desired_energy(load_energy_kwh * 1000, time_slot, overwrite=False)
         self.state.update_total_demanded_energy(time_slot)
 
     def _operating_hours(self, energy_kWh):

@@ -3,16 +3,16 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
@@ -58,14 +58,18 @@ class TestAreaStats:
         area_fixture.stats.calculate_energy_deviances()
         actual_total_energy_deviance_kWh = area_fixture.stats.total_energy_deviance_kWh
 
-        expected_total_energy_deviance_kWh = {area_fixture.now: {
-            str(area_fixture.children[0].uuid): {
-                str(area_fixture.children[0].uuid):
-                    area_fixture.children[0].strategy.state._forecast_measurement_deviation_kWh[
-                        area_fixture.now]},
-            str(area_fixture.children[1].uuid): {
-                str(area_fixture.children[1].uuid):
-                    area_fixture.children[1].strategy.state._forecast_measurement_deviation_kWh[
-                        area_fixture.now]}
-        }}
+        expected_total_energy_deviance_kWh = {
+            area_fixture.now: {
+                str(area_fixture.children[0].uuid): {
+                    str(area_fixture.children[0].uuid): area_fixture.children[
+                        0
+                    ].strategy.state._forecast_measurement_deviation_kWh[area_fixture.now]
+                },
+                str(area_fixture.children[1].uuid): {
+                    str(area_fixture.children[1].uuid): area_fixture.children[
+                        1
+                    ].strategy.state._forecast_measurement_deviation_kWh[area_fixture.now]
+                },
+            }
+        }
         assert actual_total_energy_deviance_kWh == expected_total_energy_deviance_kWh

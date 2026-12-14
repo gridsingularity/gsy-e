@@ -3,18 +3,19 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -46,14 +47,15 @@ def active_future_market() -> FutureMarkets:
     area.config.slot_length = DEFAULT_SLOT_LENGTH
     area.activate()
     future_market = FutureMarkets(
-            bc=area.bc,
-            notification_listener=area.dispatcher.broadcast_notification,
-            grid_fee_type=area.config.grid_fee_type,
-            grid_fees=GridFee(grid_fee_percentage=area.grid_fee_percentage,
-                              grid_fee_const=area.grid_fee_constant),
-            name=area.name)
-    future_market.create_future_market_slots(
-        DEFAULT_CURRENT_MARKET_SLOT, area.config)
+        bc=area.bc,
+        notification_listener=area.dispatcher.broadcast_notification,
+        grid_fee_type=area.config.grid_fee_type,
+        grid_fees=GridFee(
+            grid_fee_percentage=area.grid_fee_percentage, grid_fee_const=area.grid_fee_constant
+        ),
+        name=area.name,
+    )
+    future_market.create_future_market_slots(DEFAULT_CURRENT_MARKET_SLOT, area.config)
     yield future_market
 
     ConstSettings.FutureMarketSettings.FUTURE_MARKET_DURATION_HOURS = orig_future_market_duration
@@ -63,24 +65,34 @@ def active_future_market() -> FutureMarkets:
 @pytest.fixture(name="offer")
 def offer_fixture() -> Offer:
     """Return an offer instance."""
-    return Offer("id1", datetime(2021, 10, 19, 0, 0),
-                 10, 10, seller=seller,
-                 time_slot=datetime(2021, 10, 19, 0, 0))
+    return Offer(
+        "id1",
+        datetime(2021, 10, 19, 0, 0),
+        10,
+        10,
+        seller=seller,
+        time_slot=datetime(2021, 10, 19, 0, 0),
+    )
 
 
 @pytest.fixture(name="bid")
 def bid_fixture() -> Bid:
     """Return a bid instance."""
-    return Bid("id1", datetime(2021, 10, 19, 0, 0),
-               10, 10, buyer=buyer, time_slot=datetime(2021, 10, 19, 0, 0))
+    return Bid(
+        "id1",
+        datetime(2021, 10, 19, 0, 0),
+        10,
+        10,
+        buyer=buyer,
+        time_slot=datetime(2021, 10, 19, 0, 0),
+    )
 
 
 class TestFutureMarkets:
     """Tests that target the future markets."""
 
     @staticmethod
-    @patch("gsy_e.models.market.future.is_time_slot_in_simulation_duration",
-           MagicMock())
+    @patch("gsy_e.models.market.future.is_time_slot_in_simulation_duration", MagicMock())
     def test_create_future_markets(future_market):
         """Test if all future time_slots are created in the order buffers."""
         future_market.offers = {}
@@ -88,31 +100,37 @@ class TestFutureMarkets:
         area = Area("test_area")
         area.config.slot_length = DEFAULT_SLOT_LENGTH
 
-        with patch("gsy_e.models.market.future.ConstSettings.FutureMarketSettings."
-                   "FUTURE_MARKET_DURATION_HOURS", 0):
-            future_market.create_future_market_slots(
-                DEFAULT_CURRENT_MARKET_SLOT, area.config
-            )
-        for buffer in [future_market.slot_bid_mapping,
-                       future_market.slot_offer_mapping,
-                       future_market.slot_trade_mapping]:
+        with patch(
+            "gsy_e.models.market.future.ConstSettings.FutureMarketSettings."
+            "FUTURE_MARKET_DURATION_HOURS",
+            0,
+        ):
+            future_market.create_future_market_slots(DEFAULT_CURRENT_MARKET_SLOT, area.config)
+        for buffer in [
+            future_market.slot_bid_mapping,
+            future_market.slot_offer_mapping,
+            future_market.slot_trade_mapping,
+        ]:
             assert len(buffer.keys()) == 0
 
-        with patch("gsy_e.models.market.future.ConstSettings.FutureMarketSettings."
-                   "FUTURE_MARKET_DURATION_HOURS", 1):
-            future_market.create_future_market_slots(
-                DEFAULT_CURRENT_MARKET_SLOT, area.config
-            )
-        for buffer in [future_market.slot_bid_mapping,
-                       future_market.slot_offer_mapping,
-                       future_market.slot_trade_mapping]:
+        with patch(
+            "gsy_e.models.market.future.ConstSettings.FutureMarketSettings."
+            "FUTURE_MARKET_DURATION_HOURS",
+            1,
+        ):
+            future_market.create_future_market_slots(DEFAULT_CURRENT_MARKET_SLOT, area.config)
+        for buffer in [
+            future_market.slot_bid_mapping,
+            future_market.slot_offer_mapping,
+            future_market.slot_trade_mapping,
+        ]:
             assert len(buffer.keys()) == 4
             future_time_slot = DEFAULT_CURRENT_MARKET_SLOT.add(
-                minutes=DEFAULT_SLOT_LENGTH.total_minutes())
-            most_future_slot = (
-                    future_time_slot +
-                    duration(hours=ConstSettings.FutureMarketSettings.FUTURE_MARKET_DURATION_HOURS
-                             ))
+                minutes=DEFAULT_SLOT_LENGTH.total_minutes()
+            )
+            most_future_slot = future_time_slot + duration(
+                hours=ConstSettings.FutureMarketSettings.FUTURE_MARKET_DURATION_HOURS
+            )
             assert all(future_time_slot <= time_slot <= most_future_slot for time_slot in buffer)
 
     @staticmethod
@@ -124,8 +142,16 @@ class TestFutureMarkets:
             future_market.bids[bid.id] = bid
             offer = Offer(f"oid{time_slot}", time_slot, 1, 1, seller, time_slot=time_slot)
             future_market.offers[offer.id] = offer
-            trade = Trade(f"tid{time_slot}", time_slot, seller, buyer, offer=offer,
-                          time_slot=time_slot, traded_energy=1, trade_price=1)
+            trade = Trade(
+                f"tid{time_slot}",
+                time_slot,
+                seller,
+                buyer,
+                offer=offer,
+                time_slot=time_slot,
+                traded_energy=1,
+                trade_price=1,
+            )
             future_market.trades.append(trade)
 
         count_orders_in_buffers(future_market, 4)
@@ -211,8 +237,8 @@ class TestFutureMarkets:
         first_future_market = next(iter(future_market.slot_bid_mapping))
         bid = future_market.bid(1, 1, buyer, time_slot=first_future_market)
         trade = future_market.accept_bid(
-            bid, 1, seller=seller, buyer=buyer,
-            trade_offer_info=TradeBidOfferInfo(1, 1, 1, 1, 1))
+            bid, 1, seller=seller, buyer=buyer, trade_offer_info=TradeBidOfferInfo(1, 1, 1, 1, 1)
+        )
 
         assert len(future_market.trades) == 1
         assert trade in future_market.trades
@@ -236,50 +262,60 @@ class TestFutureMarkets:
         """Test whether the orders_per_slot method returns order in format format."""
         time_slot1 = now()
         time_slot2 = time_slot1.add(minutes=15)
-        future_market.bids = {"bid1": Bid(
-            "bid1", time_slot1, 10, 10, buyer, time_slot=time_slot1)}
-        future_market.offers = {"offer1": Offer(
-            "offer1", time_slot2, 10, 10, seller, time_slot=time_slot2)}
+        future_market.bids = {"bid1": Bid("bid1", time_slot1, 10, 10, buyer, time_slot=time_slot1)}
+        future_market.offers = {
+            "offer1": Offer("offer1", time_slot2, 10, 10, seller, time_slot=time_slot2)
+        }
         assert future_market.orders_per_slot() == {
             time_slot1.format(DATE_TIME_FORMAT): {
-                "bids": [{"buyer": {
-                              "name": "buyer",
-                              "uuid": "",
-                              "origin": "buyer_origin",
-                              "origin_uuid": "",
-                          },
-                          "energy": 10,
-                          "price": 10,
-                          "energy_rate": 1.0,
-                          "id": "bid1",
-                          "original_price": 10,
-                          "time_slot": datetime_to_string_incl_seconds(time_slot1),
-                          "creation_time": datetime_to_string_incl_seconds(time_slot1),
-                          "type": "Bid"}],
-                "offers": []},
+                "bids": [
+                    {
+                        "buyer": {
+                            "name": "buyer",
+                            "uuid": "",
+                            "origin": "buyer_origin",
+                            "origin_uuid": "",
+                        },
+                        "energy": 10,
+                        "price": 10,
+                        "energy_rate": 1.0,
+                        "id": "bid1",
+                        "original_price": 10,
+                        "time_slot": datetime_to_string_incl_seconds(time_slot1),
+                        "creation_time": datetime_to_string_incl_seconds(time_slot1),
+                        "type": "Bid",
+                    }
+                ],
+                "offers": [],
+            },
             time_slot2.format(DATE_TIME_FORMAT): {
                 "bids": [],
-                "offers": [{"energy": 10,
-                            "price": 10,
-                            "energy_rate": 1.0,
-                            "id": "offer1",
-                            "original_price": 10,
-                            "time_slot": datetime_to_string_incl_seconds(time_slot2),
-                            "seller": {
-                                "name": "seller",
-                                "uuid": "",
-                                "origin": "seller_origin",
-                                "origin_uuid": "",
-                            },
-                            "creation_time": datetime_to_string_incl_seconds(time_slot2),
-                            "type": "Offer"}]}}
+                "offers": [
+                    {
+                        "energy": 10,
+                        "price": 10,
+                        "energy_rate": 1.0,
+                        "id": "offer1",
+                        "original_price": 10,
+                        "time_slot": datetime_to_string_incl_seconds(time_slot2),
+                        "seller": {
+                            "name": "seller",
+                            "uuid": "",
+                            "origin": "seller_origin",
+                            "origin_uuid": "",
+                        },
+                        "creation_time": datetime_to_string_incl_seconds(time_slot2),
+                        "type": "Offer",
+                    }
+                ],
+            },
+        }
 
     @staticmethod
     def test_offers_setter(future_market, offer):
         """Test reassigning the offers member of the future market."""
         assert isinstance(future_market.offers, FutureOrders)
-        future_market.offers = {
-            str(offer.id): offer}
+        future_market.offers = {str(offer.id): offer}
         assert isinstance(future_market.offers, FutureOrders)
         assert future_market.offers[str(offer.id)] == offer
         assert offer in future_market.offers.slot_order_mapping[offer.time_slot]
@@ -288,8 +324,7 @@ class TestFutureMarkets:
     def test_bids_setter(future_market, bid):
         """Test reassigning the bids member of the future market."""
         assert isinstance(future_market.bids, FutureOrders)
-        future_market.bids = {
-            str(bid.id): bid}
+        future_market.bids = {str(bid.id): bid}
         assert isinstance(future_market.bids, FutureOrders)
         assert future_market.bids[str(bid.id)] == bid
         assert bid in future_market.bids.slot_order_mapping[bid.time_slot]

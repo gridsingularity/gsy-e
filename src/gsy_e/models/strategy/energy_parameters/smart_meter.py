@@ -3,18 +3,19 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 from pendulum.datetime import DateTime
 
 from gsy_e.gsy_e_core.exceptions import GSyException
@@ -25,9 +26,13 @@ from gsy_e.models.strategy.strategy_profile import profile_factory
 
 class SmartMeterEnergyParameters:
     """Manage energy parameters for the Smart Meter Strategy class."""
-    def __init__(self, smart_meter_profile,
-                 smart_meter_profile_uuid: str = None,
-                 smart_meter_measurement_uuid: str = None):
+
+    def __init__(
+        self,
+        smart_meter_profile,
+        smart_meter_profile_uuid: str = None,
+        smart_meter_measurement_uuid: str = None,
+    ):
         self._energy_profile = profile_factory(smart_meter_profile, smart_meter_profile_uuid)
         self._measurement_profile = profile_factory(None, smart_meter_measurement_uuid)
 
@@ -49,9 +54,8 @@ class SmartMeterEnergyParameters:
     def decrement_energy_requirement(self, energy_kWh: float, time_slot: DateTime, area_name: str):
         """Decrease the energy requirements of the asset."""
         self._state.decrement_energy_requirement(
-            purchased_energy_Wh=energy_kWh * 1000,
-            time_slot=time_slot,
-            area_name=area_name)
+            purchased_energy_Wh=energy_kWh * 1000, time_slot=time_slot, area_name=area_name
+        )
 
     def set_energy_forecast_for_future_markets(self, time_slots, reconfigure: bool = True):
         """Set the energy consumption/production expectations for the upcoming market slots.
@@ -62,7 +66,8 @@ class SmartMeterEnergyParameters:
         if not self._energy_profile.profile:
             raise GSyException(
                 f"Smart Meter {self._area.name} tries to set its required energy forecast without "
-                "a profile.")
+                "a profile."
+            )
 
         for slot_time in time_slots:
             energy_kWh = self._energy_profile.get_value(slot_time)
@@ -74,7 +79,8 @@ class SmartMeterEnergyParameters:
 
             if consumed_energy and produced_energy:
                 raise InconsistentEnergyException(
-                    "The Smart Meter can't both produce and consume energy at the same time.")
+                    "The Smart Meter can't both produce and consume energy at the same time."
+                )
 
             # NOTE: set_desired_energy accepts energy in Wh (not kWh) so we multiply * 1000
             self._state.set_desired_energy(consumed_energy * 1000, slot_time, overwrite=False)
@@ -100,7 +106,7 @@ class SmartMeterEnergyParameters:
         """Create dict with smart meter energy parameters."""
         return {
             "smart_meter_profile": self._energy_profile.input_profile,
-            "smart_meter_profile_uuid": self._energy_profile.input_profile_uuid
+            "smart_meter_profile_uuid": self._energy_profile.input_profile_uuid,
         }
 
 

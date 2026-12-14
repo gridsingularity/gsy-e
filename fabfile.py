@@ -3,18 +3,19 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 import os
 import sys
 from pathlib import Path
@@ -72,9 +73,11 @@ def _fab_compile_requirements_file(file, upgrade, package):
     print(f"  - {file.name.replace('.in', '')}")
     upgrade_option = "--upgrade" if upgrade or package else ""
     package_option = f"-package {package}" if package else ""
-    cnx.local(f"pip-compile --max-rounds 100 --no-emit-index-url "
-              f"{upgrade_option}{package_option} "
-              f"--rebuild {file.relative_to(HERE)}")
+    cnx.local(
+        f"pip-compile --max-rounds 100 --no-emit-index-url "
+        f"{upgrade_option}{package_option} "
+        f"--rebuild {file.relative_to(HERE)}"
+    )
 
 
 @task(hosts=["localhost"])
@@ -103,10 +106,7 @@ def sync(ctx):
     """Ensure installed packages match requirements."""
     _pre_check()
     print("Syncing requirements to local packages")
-    joined_req_paths = " ".join(
-        str(f.relative_to(HERE))
-        for f in REQ_DIR.glob("*.txt")
-    )
+    joined_req_paths = " ".join(str(f.relative_to(HERE)) for f in REQ_DIR.glob("*.txt"))
     cnx.local(f"pip-sync {joined_req_paths}", hide=True)
     cnx.local("pip install -e .", hide=True)
     _ensure_pre_commit()
@@ -126,4 +126,5 @@ def write_default_settings_file(_ctx):
     # This lazy import has stay in order to avoid import errors when running 'fab sync'
     # pylint: disable=import-outside-toplevel
     from gsy_e.gsy_e_core.util import export_default_settings_to_json_file
+
     export_default_settings_to_json_file()

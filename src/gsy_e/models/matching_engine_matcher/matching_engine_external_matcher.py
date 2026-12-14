@@ -3,18 +3,19 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 import json
 import logging
 from copy import copy
@@ -27,14 +28,18 @@ from gsy_framework.enums import AvailableMarketTypes
 from gsy_framework.redis_channels import MatchingEngineChannels
 
 import gsy_e.constants
-from gsy_e.gsy_e_core.exceptions import (InvalidBidOfferPairException,
-                                         MatchingEngineValidationException)
+from gsy_e.gsy_e_core.exceptions import (
+    InvalidBidOfferPairException,
+    MatchingEngineValidationException,
+)
 from gsy_e.gsy_e_core.market_counters import ExternalTickCounter
 from gsy_e.gsy_e_core.redis_connections.area_market import (
-    matching_engine_redis_communicator_factory)
+    matching_engine_redis_communicator_factory,
+)
 from gsy_e.models.market.two_sided import TwoSidedMarket
 from gsy_e.models.matching_engine_matcher.matching_engine_matcher_interface import (
-    MatchingEngineMatcherInterface)
+    MatchingEngineMatcherInterface,
+)
 
 
 # pylint: disable=fixme
@@ -42,6 +47,7 @@ from gsy_e.models.matching_engine_matcher.matching_engine_matcher_interface impo
 
 class ExternalMatcherEventsEnum(Enum):
     """Enum for all events of the external matcher."""
+
     OFFERS_BIDS_RESPONSE = "offers_bids_response"
     MATCH = "match"
     TICK = "tick"
@@ -52,6 +58,7 @@ class ExternalMatcherEventsEnum(Enum):
 # pylint: disable=too-many-instance-attributes
 class MatchingEngineExternalMatcher(MatchingEngineMatcherInterface):
     """Class responsible for external bids / offers matching."""
+
     def __init__(self):
         super().__init__()
         self.simulation_id = gsy_e.constants.CONFIGURATION_ID
@@ -63,7 +70,7 @@ class MatchingEngineExternalMatcher(MatchingEngineMatcherInterface):
 
         self._tick_counter = ExternalTickCounter(
             GlobalConfig.ticks_per_slot,
-            gsy_e.constants.DISPATCH_MATCHING_ENGINE_EVENT_TICK_FREQUENCY_PERCENT
+            gsy_e.constants.DISPATCH_MATCHING_ENGINE_EVENT_TICK_FREQUENCY_PERCENT,
         )
 
         self.matching_engine_ext_conn = None
@@ -74,10 +81,12 @@ class MatchingEngineExternalMatcher(MatchingEngineMatcherInterface):
         self.matching_engine_ext_conn = matching_engine_redis_communicator_factory()
         channel_names = MatchingEngineChannels(self.simulation_id)
         self.matching_engine_ext_conn.sub_to_multiple_channels(
-            {channel_names.simulation_id: self.publish_simulation_id,
-             channel_names.offers_bids: self._publish_orders_message_buffer.append,
-             channel_names.recommendations: self._populate_recommendations
-             })
+            {
+                channel_names.simulation_id: self.publish_simulation_id,
+                channel_names.offers_bids: self._publish_orders_message_buffer.append,
+                channel_names.recommendations: self._populate_recommendations,
+            }
+        )
 
     def _publish_orders(self):
         """Publish open offers and bids.
@@ -103,34 +112,40 @@ class MatchingEngineExternalMatcher(MatchingEngineMatcherInterface):
                     continue
 
                 # Cache the market (needed while matching)
-                for market in (area_data[AvailableMarketTypes.SPOT] +
-                               area_data.get(AvailableMarketTypes.SETTLEMENT, [])):
+                for market in area_data[AvailableMarketTypes.SPOT] + area_data.get(
+                    AvailableMarketTypes.SETTLEMENT, []
+                ):
                     self.area_markets_mapping.update(
-                        {f"{area_uuid}-{market.time_slot_str}": market})
+                        {f"{area_uuid}-{market.time_slot_str}": market}
+                    )
                     if area_uuid not in market_orders_list_mapping:
                         market_orders_list_mapping[area_uuid] = {}
-                    market_orders_list_mapping[area_uuid].update(
-                        self._get_orders(market, filters))
+                    market_orders_list_mapping[area_uuid].update(self._get_orders(market, filters))
 
                 if area_data.get(AvailableMarketTypes.FUTURE):
                     # Future markets
                     market = area_data[AvailableMarketTypes.FUTURE]
                     self.area_markets_mapping.update(
-                        {f"{area_uuid}-{time_slot_str}": market
-                         for time_slot_str in market.orders_per_slot().keys()})
+                        {
+                            f"{area_uuid}-{time_slot_str}": market
+                            for time_slot_str in market.orders_per_slot().keys()
+                        }
+                    )
                     if area_uuid not in market_orders_list_mapping:
                         market_orders_list_mapping[area_uuid] = {}
-                    market_orders_list_mapping[area_uuid].update(
-                        self._get_orders(market, filters))
+                    market_orders_list_mapping[area_uuid].update(self._get_orders(market, filters))
 
             self.area_uuid_markets_mapping = {}
             # TODO: change the `bids_offers` key and the channel to `orders`
-            response_data.update({
-                "bids_offers": market_orders_list_mapping,
-            })
+            response_data.update(
+                {
+                    "bids_offers": market_orders_list_mapping,
+                }
+            )
 
             self.matching_engine_ext_conn.publish_json(
-                MatchingEngineChannels(self.simulation_id).response, response_data)
+                MatchingEngineChannels(self.simulation_id).response, response_data
+            )
 
     def _populate_recommendations(self, message):
         """Receive trade recommendations and store them to be consumed in a later stage."""
@@ -145,15 +160,14 @@ class MatchingEngineExternalMatcher(MatchingEngineMatcherInterface):
          ie. InvalidBidOfferPairException the matching will be cancelled.
         """
         channel = MatchingEngineChannels(self.simulation_id).response
-        response_data = {
-            "event": ExternalMatcherEventsEnum.MATCH.value,
-            "status": "success"}
+        response_data = {"event": ExternalMatcherEventsEnum.MATCH.value, "status": "success"}
 
         recommendations = self._recommendations
         if len(recommendations) == 0:
             return
         response_data.update(
-            MatchingEngineExternalMatcherValidator.validate_and_report(self, recommendations))
+            MatchingEngineExternalMatcherValidator.validate_and_report(self, recommendations)
+        )
         if response_data["status"] != "success":
             logging.debug("All recommendations failed: %s", response_data)
             self.matching_engine_ext_conn.publish_json(channel, response_data)
@@ -169,7 +183,8 @@ class MatchingEngineExternalMatcher(MatchingEngineMatcherInterface):
                 # market_id refers to the area_id (Area that has no strategy)
                 # TODO: rename market_id to area_id in the BidOfferMatch dataclass
                 market = self.area_markets_mapping.get(
-                    f"{recommendation['market_id']}-{recommendation['time_slot']}")
+                    f"{recommendation['market_id']}-{recommendation['time_slot']}"
+                )
                 were_trades_performed = market.match_recommendations([recommendation])
                 if were_trades_performed:
                     recommendation["status"] = "success"
@@ -192,7 +207,8 @@ class MatchingEngineExternalMatcher(MatchingEngineMatcherInterface):
 
         self.matching_engine_ext_conn.publish_json(
             MatchingEngineChannels(self.simulation_id).simulation_id_response,
-            {"simulation_id": self.simulation_id})
+            {"simulation_id": self.simulation_id},
+        )
 
     def _get_markets_ids_to_markets_info_mapping(self) -> Dict[str, Dict]:
         """Map each market ID to the information of its market object.
@@ -225,7 +241,8 @@ class MatchingEngineExternalMatcher(MatchingEngineMatcherInterface):
         data = {
             "event": ExternalMatcherEventsEnum.TICK.value,
             "markets_info": market_id_to_market_info,
-            **kwargs}
+            **kwargs,
+        }
         self.matching_engine_ext_conn.publish_json(self._events_channel, data)
         # Publish the orders of the market at the end of the tick, in order for the external
         # commands and aggregator commands to have already been processed
@@ -257,8 +274,10 @@ class MatchingEngineExternalMatcher(MatchingEngineMatcherInterface):
             for orders_values in orders.values():
                 offers_list = []
                 for offer in orders_values["offers"]:
-                    if offer.get("attributes") and offer["attributes"].get(
-                            "energy_type") == filtered_energy_type:
+                    if (
+                        offer.get("attributes")
+                        and offer["attributes"].get("energy_type") == filtered_energy_type
+                    ):
                         offers_list.append(offer)
                 orders_values["offers"] = offers_list
         return orders
@@ -268,7 +287,7 @@ class MatchingEngineExternalMatcherValidator:
     """Class responsible for the validation of external recommendations."""
 
     # Blocking exceptions are ones that should block the matching process
-    BLOCKING_EXCEPTIONS = (MatchingEngineValidationException, )
+    BLOCKING_EXCEPTIONS = (MatchingEngineValidationException,)
 
     @staticmethod
     def _validate_valid_dict(_: MatchingEngineExternalMatcher, recommendation: Dict):
@@ -280,28 +299,31 @@ class MatchingEngineExternalMatcherValidator:
     def _validate_market_exists(matcher: MatchingEngineExternalMatcher, recommendation: Dict):
         """Check whether matching engine matcher is keeping track of the received market id"""
         market = matcher.area_markets_mapping.get(
-            f"{recommendation.get('market_id')}-{recommendation.get('time_slot')}")
+            f"{recommendation.get('market_id')}-{recommendation.get('time_slot')}"
+        )
         if market is None:
             # The market doesn't exist
             raise MatchingEngineValidationException(
                 f"Market with id {recommendation.get('market_id')} "
                 f"and time slot {recommendation.get('time_slot')} doesn't exist."
-                f"{recommendation}")
+                f"{recommendation}"
+            )
 
     @staticmethod
-    def _validate_orders_exist_in_market(matcher: MatchingEngineExternalMatcher,
-                                         recommendation: Dict):
+    def _validate_orders_exist_in_market(
+        matcher: MatchingEngineExternalMatcher, recommendation: Dict
+    ):
         """Check whether all bids/offers exist in the market."""
 
         market = matcher.area_markets_mapping.get(
-            f"{recommendation.get('market_id')}-{recommendation.get('time_slot')}")
+            f"{recommendation.get('market_id')}-{recommendation.get('time_slot')}"
+        )
         market_offer = market.offers.get(recommendation["offer"]["id"])
         market_bid = market.bids.get(recommendation["bid"]["id"])
 
         if not (market_offer and market_bid):
             # If not all offers bids exist in the market, skip the current recommendation
-            raise InvalidBidOfferPairException(
-                "Not all bids and offers exist in the market.")
+            raise InvalidBidOfferPairException("Not all bids and offers exist in the market.")
 
     @classmethod
     def _validate(cls, matcher: MatchingEngineExternalMatcher, recommendation: Dict):
@@ -311,24 +333,25 @@ class MatchingEngineExternalMatcherValidator:
         cls._validate_orders_exist_in_market(matcher, recommendation)
 
     @classmethod
-    def validate_and_report(cls, matcher: MatchingEngineExternalMatcher,
-                            recommendations: List) -> Dict:
+    def validate_and_report(
+        cls, matcher: MatchingEngineExternalMatcher, recommendations: List
+    ) -> Dict:
         """Validate recommendations and return a detailed report."""
 
         response = {"status": "success", "recommendations": []}
         for recommendation in recommendations:
             try:
                 cls._validate(matcher, recommendation)
-                response["recommendations"].append(
-                    {**recommendation, "status": "success"}
-                )
+                response["recommendations"].append({**recommendation, "status": "success"})
             except (MatchingEngineValidationException, InvalidBidOfferPairException) as exception:
                 if isinstance(exception, cls.BLOCKING_EXCEPTIONS):
                     response["status"] = "fail"
-                    response[
-                        "message"] = f"Validation Error, matching will be skipped: {exception}"
+                    response["message"] = (
+                        f"Validation Error, matching will be skipped: {exception}"
+                    )
                     break
                 response["recommendations"].append(
-                    {**recommendation, "status": "fail", "message": str(exception)})
+                    {**recommendation, "status": "fail", "message": str(exception)}
+                )
                 continue
         return response

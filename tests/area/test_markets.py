@@ -3,19 +3,18 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
-
 
 from unittest.mock import Mock, patch
 
@@ -91,7 +90,8 @@ class TestMarketRotation:
         # The expected future market count is market slots for the whole simulation duration
         # -2 to not take into account the first 2 market slots due to the cycle_markets call
         expected_number_of_future_markets = (
-                GlobalConfig.sim_duration / area_fixture.config.slot_length - 2)
+            GlobalConfig.sim_duration / area_fixture.config.slot_length - 2
+        )
         assert len(area_fixture.past_markets) == 1
         assert len(area_fixture.all_markets) == 1
         assert len(area_fixture.future_market_time_slots) == expected_number_of_future_markets
@@ -104,8 +104,11 @@ class TestMarketRotation:
         assert len(area_fixture.future_market_time_slots) == expected_number_of_future_markets - 1
 
     @staticmethod
-    @patch("gsy_framework.constants_limits.ConstSettings.BalancingSettings."
-           "ENABLE_BALANCING_MARKET", True)
+    @patch(
+        "gsy_framework.constants_limits.ConstSettings.BalancingSettings."
+        "ENABLE_BALANCING_MARKET",
+        True,
+    )
     def test_balancing_market_rotation_is_successful(area_fixture):
         area_fixture.activate()
         assert len(area_fixture.balancing_markets) == 1
@@ -121,8 +124,11 @@ class TestMarketRotation:
         assert len(area_fixture.balancing_markets) == 1
 
     @staticmethod
-    @patch("gsy_framework.constants_limits.ConstSettings.SettlementMarketSettings."
-           "ENABLE_SETTLEMENT_MARKETS", True)
+    @patch(
+        "gsy_framework.constants_limits.ConstSettings.SettlementMarketSettings."
+        "ENABLE_SETTLEMENT_MARKETS",
+        True,
+    )
     def test_settlement_market_rotation_is_successful(area_fixture):
         """
         #slot   #markets #past_markets #settlement_markets #past_settlement_markets

@@ -3,24 +3,26 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 from typing import Union, List  # noqa
 from gsy_e.events.event_structures import MarketEvent, AreaEvent
 
 
 class EventMixin:
     """Mixin class that injects event handling behavior on the strategy classes."""
+
     def _event_mapping(self, event):
         # pylint: disable=too-many-return-statements,too-many-branches
         if event == AreaEvent.TICK:
@@ -104,8 +106,9 @@ class EventMixin:
     def event_balancing_offer(self, *, market_id, offer):
         """Event emitted when a new balancing offer is posted."""
 
-    def event_balancing_offer_split(self, *, market_id, original_offer, accepted_offer,
-                                    residual_offer):
+    def event_balancing_offer_split(
+        self, *, market_id, original_offer, accepted_offer, residual_offer
+    ):
         """Event emitted when a balancing offer is split."""
 
     def event_balancing_offer_deleted(self, *, market_id, offer):

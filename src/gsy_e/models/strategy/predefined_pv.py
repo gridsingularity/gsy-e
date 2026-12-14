@@ -3,16 +3,16 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
@@ -22,27 +22,31 @@ from gsy_framework.validators import PVValidator
 from pendulum import duration
 
 from gsy_e.models.strategy.energy_parameters.pv import (
-    PVPredefinedEnergyParameters, PVUserProfileEnergyParameters)
+    PVPredefinedEnergyParameters,
+    PVUserProfileEnergyParameters,
+)
 from gsy_e.models.strategy.pv import PVStrategy
 
 
 class PVPredefinedStrategy(PVStrategy):
     """
-        Strategy responsible for using one of the predefined PV profiles.
+    Strategy responsible for using one of the predefined PV profiles.
     """
+
     # pylint: disable=too-many-arguments
     def __init__(
-            self, panel_count: int = 1,
-            initial_selling_rate: float = ConstSettings.GeneralSettings.DEFAULT_MARKET_MAKER_RATE,
-            final_selling_rate: float = ConstSettings.PVSettings.SELLING_RATE_RANGE.final,
-            cloud_coverage: int = None,
-            fit_to_limit: bool = True,
-            update_interval=None,
-            energy_rate_decrease_per_update=None,
-            use_market_maker_rate: bool = False,
-            capacity_kW: float = None,
-            roi_parameters: PVRoiParameters = None,
-            ):
+        self,
+        panel_count: int = 1,
+        initial_selling_rate: float = ConstSettings.GeneralSettings.DEFAULT_MARKET_MAKER_RATE,
+        final_selling_rate: float = ConstSettings.PVSettings.SELLING_RATE_RANGE.final,
+        cloud_coverage: int = None,
+        fit_to_limit: bool = True,
+        update_interval=None,
+        energy_rate_decrease_per_update=None,
+        use_market_maker_rate: bool = False,
+        capacity_kW: float = None,
+        roi_parameters: PVRoiParameters = None,
+    ):
         """
         Constructor of PVPredefinedStrategy
         Args:
@@ -63,22 +67,25 @@ class PVPredefinedStrategy(PVStrategy):
         """
 
         if update_interval is None:
-            update_interval = \
-                duration(minutes=ConstSettings.GeneralSettings.DEFAULT_UPDATE_INTERVAL)
+            update_interval = duration(
+                minutes=ConstSettings.GeneralSettings.DEFAULT_UPDATE_INTERVAL
+            )
 
-        super().__init__(panel_count=panel_count,
-                         initial_selling_rate=initial_selling_rate,
-                         final_selling_rate=final_selling_rate,
-                         fit_to_limit=fit_to_limit,
-                         update_interval=update_interval,
-                         energy_rate_decrease_per_update=energy_rate_decrease_per_update,
-                         capacity_kW=capacity_kW,
-                         use_market_maker_rate=use_market_maker_rate,
-                         roi_parameters=roi_parameters,
-                         )
+        super().__init__(
+            panel_count=panel_count,
+            initial_selling_rate=initial_selling_rate,
+            final_selling_rate=final_selling_rate,
+            fit_to_limit=fit_to_limit,
+            update_interval=update_interval,
+            energy_rate_decrease_per_update=energy_rate_decrease_per_update,
+            capacity_kW=capacity_kW,
+            use_market_maker_rate=use_market_maker_rate,
+            roi_parameters=roi_parameters,
+        )
 
         self._energy_params = PVPredefinedEnergyParameters(
-            panel_count, cloud_coverage, capacity_kW)
+            panel_count, cloud_coverage, capacity_kW
+        )
 
     def read_config_event(self):
         # this is to trigger to read from self.simulation_config.cloud_coverage:
@@ -107,22 +114,24 @@ class PVPredefinedStrategy(PVStrategy):
 
 class PVUserProfileStrategy(PVStrategy):
     """
-        Strategy responsible for reading a profile in the form of a dict of values.
+    Strategy responsible for reading a profile in the form of a dict of values.
     """
+
     # pylint: disable=too-many-arguments
     def __init__(
-            self, power_profile=None, panel_count: int = 1,
-            initial_selling_rate: float = ConstSettings.GeneralSettings.DEFAULT_MARKET_MAKER_RATE,
-            final_selling_rate: float = ConstSettings.PVSettings.SELLING_RATE_RANGE.final,
-            fit_to_limit: bool = True,
-            update_interval=duration(
-                minutes=ConstSettings.GeneralSettings.DEFAULT_UPDATE_INTERVAL),
-            energy_rate_decrease_per_update=None,
-            use_market_maker_rate: bool = False,
-            power_profile_uuid: str = None,
-            power_measurement_uuid: str = None,
-            capacity_kW: float = None,
-            roi_parameters: PVRoiParameters = None,
+        self,
+        power_profile=None,
+        panel_count: int = 1,
+        initial_selling_rate: float = ConstSettings.GeneralSettings.DEFAULT_MARKET_MAKER_RATE,
+        final_selling_rate: float = ConstSettings.PVSettings.SELLING_RATE_RANGE.final,
+        fit_to_limit: bool = True,
+        update_interval=duration(minutes=ConstSettings.GeneralSettings.DEFAULT_UPDATE_INTERVAL),
+        energy_rate_decrease_per_update=None,
+        use_market_maker_rate: bool = False,
+        power_profile_uuid: str = None,
+        power_measurement_uuid: str = None,
+        capacity_kW: float = None,
+        roi_parameters: PVRoiParameters = None,
     ):
         """
         Constructor of PVUserProfileStrategy
@@ -136,16 +145,19 @@ class PVUserProfileStrategy(PVStrategy):
                          results since the profile sets the energy
             roi_parameters: Inputs that only the RoI results use, as for PVStrategy
         """
-        super().__init__(panel_count=panel_count,
-                         initial_selling_rate=initial_selling_rate,
-                         final_selling_rate=final_selling_rate,
-                         fit_to_limit=fit_to_limit,
-                         update_interval=update_interval,
-                         energy_rate_decrease_per_update=energy_rate_decrease_per_update,
-                         use_market_maker_rate=use_market_maker_rate,
-                         roi_parameters=roi_parameters)
+        super().__init__(
+            panel_count=panel_count,
+            initial_selling_rate=initial_selling_rate,
+            final_selling_rate=final_selling_rate,
+            fit_to_limit=fit_to_limit,
+            update_interval=update_interval,
+            energy_rate_decrease_per_update=energy_rate_decrease_per_update,
+            use_market_maker_rate=use_market_maker_rate,
+            roi_parameters=roi_parameters,
+        )
         self._energy_params = PVUserProfileEnergyParameters(
-            panel_count, power_profile, power_profile_uuid, power_measurement_uuid)
+            panel_count, power_profile, power_profile_uuid, power_measurement_uuid
+        )
         PVValidator.validate_energy(capacity_kW=capacity_kW)
         self.capacity_kW = capacity_kW
 

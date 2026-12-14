@@ -3,16 +3,16 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
@@ -38,29 +38,59 @@ def get_setup(config):
             Area(
                 "Community",
                 [
-                    Area("Family 2 children with PV + ESS",
-                         [
-                            Area("Family General Load", strategy=LoadHoursStrategy(
-                                avg_power_W=5680, hrs_of_day=list(range(24)),
-                                initial_buying_rate=23, final_buying_rate=23)),
-                            Area("Family PV", strategy=PVStrategy(
-                                capacity_kW=17.985, panel_count=1,
-                                initial_selling_rate=6, final_selling_rate=6)),
-                            Area("Family ESS", strategy=StorageStrategy(
-                                 initial_soc=20, battery_capacity_kWh=5,
-                                 initial_buying_rate=22.94, final_buying_rate=22.94,
-                                 initial_selling_rate=22.95, final_selling_rate=22.95))
-                         ]),
-                    Area("Community PP", strategy=FinitePowerPlant(
-                        max_available_power_kW=10, energy_rate=1
-                    )),
-                    Area("Community Load", strategy=LoadHoursStrategy(
-                        avg_power_W=1200, hrs_of_day=list(range(24)),
-                        initial_buying_rate=10, final_buying_rate=10))
-
-                ], grid_fee_constant=4.0),
-            Area("DSO", strategy=InfiniteBusStrategy(energy_buy_rate=20, energy_sell_rate=22))
+                    Area(
+                        "Family 2 children with PV + ESS",
+                        [
+                            Area(
+                                "Family General Load",
+                                strategy=LoadHoursStrategy(
+                                    avg_power_W=5680,
+                                    hrs_of_day=list(range(24)),
+                                    initial_buying_rate=23,
+                                    final_buying_rate=23,
+                                ),
+                            ),
+                            Area(
+                                "Family PV",
+                                strategy=PVStrategy(
+                                    capacity_kW=17.985,
+                                    panel_count=1,
+                                    initial_selling_rate=6,
+                                    final_selling_rate=6,
+                                ),
+                            ),
+                            Area(
+                                "Family ESS",
+                                strategy=StorageStrategy(
+                                    initial_soc=20,
+                                    battery_capacity_kWh=5,
+                                    initial_buying_rate=22.94,
+                                    final_buying_rate=22.94,
+                                    initial_selling_rate=22.95,
+                                    final_selling_rate=22.95,
+                                ),
+                            ),
+                        ],
+                    ),
+                    Area(
+                        "Community PP",
+                        strategy=FinitePowerPlant(max_available_power_kW=10, energy_rate=1),
+                    ),
+                    Area(
+                        "Community Load",
+                        strategy=LoadHoursStrategy(
+                            avg_power_W=1200,
+                            hrs_of_day=list(range(24)),
+                            initial_buying_rate=10,
+                            final_buying_rate=10,
+                        ),
+                    ),
+                ],
+                grid_fee_constant=4.0,
+            ),
+            Area("DSO", strategy=InfiniteBusStrategy(energy_buy_rate=20, energy_sell_rate=22)),
         ],
-        config=config, grid_fee_constant=4.0,
+        config=config,
+        grid_fee_constant=4.0,
     )
     return area

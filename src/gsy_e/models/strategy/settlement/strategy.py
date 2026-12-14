@@ -2,16 +2,17 @@
 Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU
-General Public License as published by the Free Software Foundation, either version 3 of the
+Affero General Public License as published by the Free Software Foundation, either version 3 of the
 License, or (at your option) any later version.
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
 even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-General Public License for more details.
+Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License along with this program. If not,
-see <http://www.gnu.org/licenses/>.
+You should have received a copy of the GNU Affero General Public License along with this program.
+If not, see <http://www.gnu.org/licenses/>.
 """
+
 from typing import Optional, Dict, Iterable, TYPE_CHECKING
 
 from gsy_framework.constants_limits import ConstSettings
@@ -22,8 +23,10 @@ from pendulum import duration
 from gsy_e.constants import SettlementTemplateStrategiesConstants
 from gsy_e.gsy_e_core.exceptions import MarketException
 from gsy_e.models.market import MarketBase
-from gsy_e.models.strategy.update_frequency import (TemplateStrategyBidUpdater,
-                                                    TemplateStrategyOfferUpdater)
+from gsy_e.models.strategy.update_frequency import (
+    TemplateStrategyBidUpdater,
+    TemplateStrategyOfferUpdater,
+)
 
 if TYPE_CHECKING:
     from gsy_e.models.area import Area
@@ -40,9 +43,11 @@ class SettlementTemplateStrategyBidUpdater(TemplateStrategyBidUpdater):
             fit_to_limit=True,
             energy_rate_change_per_update=None,
             update_interval=update_interval,
-            rate_limit_object=min)
-        self.set_parameters(initial_rate=initial_rate, final_rate=final_rate,
-                            update_interval=update_interval)
+            rate_limit_object=min,
+        )
+        self.set_parameters(
+            initial_rate=initial_rate, final_rate=final_rate, update_interval=update_interval
+        )
 
     @staticmethod
     def get_all_markets(area: "Area") -> Iterable[MarketBase]:
@@ -63,9 +68,11 @@ class SettlementTemplateStrategyOfferUpdater(TemplateStrategyOfferUpdater):
             fit_to_limit=True,
             energy_rate_change_per_update=None,
             update_interval=update_interval,
-            rate_limit_object=max)
-        self.set_parameters(initial_rate=initial_rate, final_rate=final_rate,
-                            update_interval=update_interval)
+            rate_limit_object=max,
+        )
+        self.set_parameters(
+            initial_rate=initial_rate, final_rate=final_rate, update_interval=update_interval
+        )
 
     @staticmethod
     def get_all_markets(area: "Area") -> Iterable[MarketBase]:
@@ -80,6 +87,7 @@ class SettlementMarketStrategyInterface:
     """Dummy/empty class that does not provide concrete implementation of the methods.
     Is needed in order to disable the implementation of the settlement market strategy
     when settlement markets are disabled by configuration."""
+
     def __init__(self, *args, **kwargs):
         pass
 
@@ -100,9 +108,13 @@ class SettlementMarketStrategyInterface:
 
 
 class SettlementMarketStrategy(SettlementMarketStrategyInterface):
-    def __init__(self,
-                 initial_buying_rate: float, final_buying_rate: float,
-                 initial_selling_rate: float, final_selling_rate: float):
+    def __init__(
+        self,
+        initial_buying_rate: float,
+        final_buying_rate: float,
+        initial_selling_rate: float,
+        final_selling_rate: float,
+    ):
         """
         Manages bid/offer trading strategy for the settlement markets, for a single asset.
         Args:
@@ -115,14 +127,16 @@ class SettlementMarketStrategy(SettlementMarketStrategyInterface):
 
         self._update_interval = SettlementTemplateStrategiesConstants.UPDATE_INTERVAL_MIN
         self.bid_updater = SettlementTemplateStrategyBidUpdater(
-                initial_rate=initial_buying_rate,
-                final_rate=final_buying_rate,
-                update_interval=duration(minutes=self._update_interval))
+            initial_rate=initial_buying_rate,
+            final_rate=final_buying_rate,
+            update_interval=duration(minutes=self._update_interval),
+        )
 
         self.offer_updater = SettlementTemplateStrategyOfferUpdater(
-                initial_rate=initial_selling_rate,
-                final_rate=final_selling_rate,
-                update_interval=duration(minutes=self._update_interval))
+            initial_rate=initial_selling_rate,
+            final_rate=final_selling_rate,
+            update_interval=duration(minutes=self._update_interval),
+        )
 
     def event_market_cycle(self, strategy: "BidEnabledStrategy") -> None:
         """
@@ -142,8 +156,9 @@ class SettlementMarketStrategy(SettlementMarketStrategyInterface):
             if strategy.state.can_post_settlement_bid(market.time_slot):
                 try:
                     strategy.post_first_bid(
-                        market, energy_deviation_kWh * 1000.0,
-                        self.bid_updater.initial_rate[market.time_slot]
+                        market,
+                        energy_deviation_kWh * 1000.0,
+                        self.bid_updater.initial_rate[market.time_slot],
                     )
                 except MarketException:
                     pass
@@ -151,8 +166,9 @@ class SettlementMarketStrategy(SettlementMarketStrategyInterface):
             if strategy.state.can_post_settlement_offer(market.time_slot):
                 try:
                     strategy.post_first_offer(
-                        market, energy_deviation_kWh,
-                        self.offer_updater.initial_rate[market.time_slot]
+                        market,
+                        energy_deviation_kWh,
+                        self.offer_updater.initial_rate[market.time_slot],
                     )
                 except MarketException:
                     pass
@@ -180,17 +196,22 @@ class SettlementMarketStrategy(SettlementMarketStrategyInterface):
         self.offer_updater.increment_update_counter_all_markets(strategy)
 
     @staticmethod
-    def _get_settlement_market_by_id(strategy: "BidEnabledStrategy",
-                                     market_id: str) -> Optional["MarketBase"]:
-        markets = [market for market in strategy.area.settlement_markets.values()
-                   if market.id == market_id]
+    def _get_settlement_market_by_id(
+        strategy: "BidEnabledStrategy", market_id: str
+    ) -> Optional["MarketBase"]:
+        markets = [
+            market
+            for market in strategy.area.settlement_markets.values()
+            if market.id == market_id
+        ]
         if not markets:
             return None
         assert len(markets) == 1
         return markets[0]
 
-    def event_bid_traded(self, strategy: "BidEnabledStrategy", market_id: str,
-                         bid_trade: Trade) -> None:
+    def event_bid_traded(
+        self, strategy: "BidEnabledStrategy", market_id: str, bid_trade: Trade
+    ) -> None:
         """
         Updates the unsettled deviation with the traded energy from the market
         Args:
@@ -209,11 +230,11 @@ class SettlementMarketStrategy(SettlementMarketStrategyInterface):
             return
 
         if bid_trade.match_details["bid"].buyer.name == strategy.owner.name:
-            strategy.state.decrement_unsettled_deviation(
-                bid_trade.traded_energy, market.time_slot)
+            strategy.state.decrement_unsettled_deviation(bid_trade.traded_energy, market.time_slot)
 
-    def event_offer_traded(self, strategy: "BidEnabledStrategy",
-                           market_id: str, trade: Trade) -> None:
+    def event_offer_traded(
+        self, strategy: "BidEnabledStrategy", market_id: str, trade: Trade
+    ) -> None:
         """
         Updates the unsettled deviation with the traded energy from the market
         Args:
@@ -232,24 +253,24 @@ class SettlementMarketStrategy(SettlementMarketStrategyInterface):
             return
 
         if trade.match_details["offer"].seller.name == strategy.owner.name:
-            strategy.state.decrement_unsettled_deviation(
-                trade.traded_energy, market.time_slot)
+            strategy.state.decrement_unsettled_deviation(trade.traded_energy, market.time_slot)
 
     def get_unsettled_deviation_dict(self, strategy: "BidEnabledStrategy") -> Dict:
         return {
             "unsettled_deviation_kWh": {
-                format_datetime(time_slot):
-                    strategy.state.get_signed_unsettled_deviation_kWh(time_slot)
+                format_datetime(time_slot): strategy.state.get_signed_unsettled_deviation_kWh(
+                    time_slot
+                )
                 for time_slot in strategy.area.settlement_markets
             }
         }
 
 
 def settlement_market_strategy_factory(
-        initial_buying_rate: float = SettlementTemplateStrategiesConstants.INITIAL_BUYING_RATE,
-        final_buying_rate: float = SettlementTemplateStrategiesConstants.FINAL_BUYING_RATE,
-        initial_selling_rate: float = SettlementTemplateStrategiesConstants.INITIAL_SELLING_RATE,
-        final_selling_rate: float = SettlementTemplateStrategiesConstants.FINAL_SELLING_RATE
+    initial_buying_rate: float = SettlementTemplateStrategiesConstants.INITIAL_BUYING_RATE,
+    final_buying_rate: float = SettlementTemplateStrategiesConstants.FINAL_BUYING_RATE,
+    initial_selling_rate: float = SettlementTemplateStrategiesConstants.INITIAL_SELLING_RATE,
+    final_selling_rate: float = SettlementTemplateStrategiesConstants.FINAL_SELLING_RATE,
 ) -> SettlementMarketStrategyInterface:
     """
     Factory method for creating the settlement market trading strategy. Creates an object of a
@@ -266,10 +287,9 @@ def settlement_market_strategy_factory(
     """
     if ConstSettings.SettlementMarketSettings.ENABLE_SETTLEMENT_MARKETS:
         return SettlementMarketStrategy(
-            initial_buying_rate, final_buying_rate,
-            initial_selling_rate, final_selling_rate)
+            initial_buying_rate, final_buying_rate, initial_selling_rate, final_selling_rate
+        )
     else:
         return SettlementMarketStrategyInterface(
-            initial_buying_rate, final_buying_rate,
-            initial_selling_rate, final_selling_rate
+            initial_buying_rate, final_buying_rate, initial_selling_rate, final_selling_rate
         )

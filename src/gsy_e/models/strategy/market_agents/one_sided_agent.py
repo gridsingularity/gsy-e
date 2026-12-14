@@ -3,18 +3,19 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
+
 from typing import Optional, TYPE_CHECKING
 
 
@@ -32,10 +33,12 @@ class OneSidedAgent(MarketAgent):
 
     def _create_engines(self):
         self.engines = [
-            MAEngine("High -> Low", self.higher_market, self.lower_market,
-                     self.min_offer_age, self),
-            MAEngine("Low -> High", self.lower_market, self.higher_market,
-                     self.min_offer_age, self),
+            MAEngine(
+                "High -> Low", self.higher_market, self.lower_market, self.min_offer_age, self
+            ),
+            MAEngine(
+                "Low -> High", self.lower_market, self.higher_market, self.min_offer_age, self
+            ),
         ]
 
     def usable_offer(self, offer: "Offer") -> bool:
@@ -75,13 +78,21 @@ class OneSidedAgent(MarketAgent):
         for engine in self._engines_in_random_order(MarketEvent.OFFER_DELETED):
             engine.event_offer_deleted(offer=offer)
 
-    def event_offer_split(self, *, market_id: str,  original_offer: "Offer",
-                          accepted_offer: "Offer", residual_offer: "Offer"):
+    def event_offer_split(
+        self,
+        *,
+        market_id: str,
+        original_offer: "Offer",
+        accepted_offer: "Offer",
+        residual_offer: "Offer",
+    ):
         for engine in self._engines_in_random_order(MarketEvent.OFFER_SPLIT):
-            engine.event_offer_split(market_id=market_id,
-                                     original_offer=original_offer,
-                                     accepted_offer=accepted_offer,
-                                     residual_offer=residual_offer)
+            engine.event_offer_split(
+                market_id=market_id,
+                original_offer=original_offer,
+                accepted_offer=accepted_offer,
+                residual_offer=residual_offer,
+            )
 
     def delete_engines(self) -> None:
         """Deletes all engine buffers, theirs contents and the engines themselves."""

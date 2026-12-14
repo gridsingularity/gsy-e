@@ -3,16 +3,16 @@ Copyright 2018 Grid Singularity
 This file is part of Grid Singularity Exchange.
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
@@ -78,7 +78,7 @@ class TestAreaDispatcher:
 
     @staticmethod
     def _get_agents_for_market_type(
-            dispatcher_object, market_type: AvailableMarketTypes
+        dispatcher_object, market_type: AvailableMarketTypes
     ) -> Dict[DateTime, Union[OneSidedAgent, BalancingAgent, SettlementAgent]]:
         """Select the correct agent dict in the AreaDispatcher depending on the market_type"""
         if market_type == AvailableMarketTypes.SPOT:
@@ -90,10 +90,12 @@ class TestAreaDispatcher:
         assert False, f"Market type not supported {market_type}"
 
     @staticmethod
-    def _create_ma_and_markets_for_time_slot(dispatcher_object: AreaDispatcher,
-                                             time_slot: DateTime,
-                                             market_class: MarketBase,
-                                             market_type: AvailableMarketTypes):
+    def _create_ma_and_markets_for_time_slot(
+        dispatcher_object: AreaDispatcher,
+        time_slot: DateTime,
+        market_class: MarketBase,
+        market_type: AvailableMarketTypes,
+    ):
         """Helps to create MAs for testing."""
         first_time_slot = time_slot
         lower_market = MagicMock(autospec=market_class)
@@ -102,27 +104,49 @@ class TestAreaDispatcher:
         higher_market.time_slot = first_time_slot
 
         dispatcher_object.area.parent.get_market_instances_from_class_type = Mock(
-            return_value={first_time_slot: higher_market})
+            return_value={first_time_slot: higher_market}
+        )
 
         dispatcher_object.create_market_agents(market_type, lower_market)
 
     # pylint: disable=too-many-arguments
-    @pytest.mark.parametrize("market_type, spot_market_type, market_class, expected_agent_type", [
-        [AvailableMarketTypes.SPOT, SpotMarketTypeEnum.ONE_SIDED.value, OneSidedMarket,
-         OneSidedAgent],
-        [AvailableMarketTypes.SPOT, SpotMarketTypeEnum.TWO_SIDED.value, TwoSidedMarket,
-         TwoSidedAgent],
-        [AvailableMarketTypes.SETTLEMENT, SpotMarketTypeEnum.TWO_SIDED.value, SettlementMarket,
-         SettlementAgent],
-        [AvailableMarketTypes.BALANCING, SpotMarketTypeEnum.TWO_SIDED.value, BalancingMarket,
-         BalancingAgent]
-    ])
+    @pytest.mark.parametrize(
+        "market_type, spot_market_type, market_class, expected_agent_type",
+        [
+            [
+                AvailableMarketTypes.SPOT,
+                SpotMarketTypeEnum.ONE_SIDED.value,
+                OneSidedMarket,
+                OneSidedAgent,
+            ],
+            [
+                AvailableMarketTypes.SPOT,
+                SpotMarketTypeEnum.TWO_SIDED.value,
+                TwoSidedMarket,
+                TwoSidedAgent,
+            ],
+            [
+                AvailableMarketTypes.SETTLEMENT,
+                SpotMarketTypeEnum.TWO_SIDED.value,
+                SettlementMarket,
+                SettlementAgent,
+            ],
+            [
+                AvailableMarketTypes.BALANCING,
+                SpotMarketTypeEnum.TWO_SIDED.value,
+                BalancingMarket,
+                BalancingAgent,
+            ],
+        ],
+    )
     def test_create_market_agents_creates_correct_objects(
-            self, market_type: AvailableMarketTypes,
-            spot_market_type: SpotMarketTypeEnum,
-            market_class: MarketBase,
-            expected_agent_type: MarketAgent,
-            area_dispatcher):
+        self,
+        market_type: AvailableMarketTypes,
+        spot_market_type: SpotMarketTypeEnum,
+        market_class: MarketBase,
+        expected_agent_type: MarketAgent,
+        area_dispatcher,
+    ):
         """Test if create_market_agents creates correct objects in the agent dicts."""
         original_matching_type = ConstSettings.MASettings.MARKET_TYPE
         ConstSettings.MASettings.MARKET_TYPE = spot_market_type
@@ -130,7 +154,8 @@ class TestAreaDispatcher:
         lower_market = MagicMock(autospec=market_class)
         higher_market = MagicMock(autospec=market_class)
         area_dispatcher.area.parent.get_market_instances_from_class_type = Mock(
-            return_value={lower_market.time_slot: higher_market})
+            return_value={lower_market.time_slot: higher_market}
+        )
 
         area_dispatcher.create_market_agents(market_type, lower_market)
 
@@ -152,23 +177,28 @@ class TestAreaDispatcher:
         area_dispatcher.create_market_agents_for_future_markets(MagicMock(autospec=FutureMarkets))
         assert isinstance(area_dispatcher.future_agent, FutureAgent)
 
-    @pytest.mark.parametrize("market_type, market_class", [
-        [AvailableMarketTypes.SPOT, OneSidedMarket],
-        [AvailableMarketTypes.SPOT, TwoSidedMarket],
-        [AvailableMarketTypes.SETTLEMENT, SettlementMarket],
-        [AvailableMarketTypes.BALANCING, BalancingMarket],
-                             ])
-    def test_event_market_cycle_deletes_all_old_mas(self, market_type: AvailableMarketTypes,
-                                                    market_class: MarketBase,
-                                                    area_dispatcher):
+    @pytest.mark.parametrize(
+        "market_type, market_class",
+        [
+            [AvailableMarketTypes.SPOT, OneSidedMarket],
+            [AvailableMarketTypes.SPOT, TwoSidedMarket],
+            [AvailableMarketTypes.SETTLEMENT, SettlementMarket],
+            [AvailableMarketTypes.BALANCING, BalancingMarket],
+        ],
+    )
+    def test_event_market_cycle_deletes_all_old_mas(
+        self, market_type: AvailableMarketTypes, market_class: MarketBase, area_dispatcher
+    ):
         """Test whether MAs are deleted from the agent dicts."""
 
         first_time_slot = datetime(2021, 10, 27)
-        self._create_ma_and_markets_for_time_slot(area_dispatcher, first_time_slot,
-                                                  market_class, market_type)
+        self._create_ma_and_markets_for_time_slot(
+            area_dispatcher, first_time_slot, market_class, market_type
+        )
         second_time_slot = first_time_slot.add(minutes=15)
-        self._create_ma_and_markets_for_time_slot(area_dispatcher, second_time_slot,
-                                                  market_class, market_type)
+        self._create_ma_and_markets_for_time_slot(
+            area_dispatcher, second_time_slot, market_class, market_type
+        )
 
         agent_dict = self._get_agents_for_market_type(area_dispatcher, market_type)
         assert first_time_slot in agent_dict
@@ -181,14 +211,18 @@ class TestAreaDispatcher:
         assert second_time_slot in agent_dict
 
     @staticmethod
-    @pytest.mark.parametrize("event_type", [
-        AreaEvent.TICK,
-        AreaEvent.MARKET_CYCLE,
-        AreaEvent.ACTIVATE,
-        AreaEvent.BALANCING_MARKET_CYCLE,
-    ])
+    @pytest.mark.parametrize(
+        "event_type",
+        [
+            AreaEvent.TICK,
+            AreaEvent.MARKET_CYCLE,
+            AreaEvent.ACTIVATE,
+            AreaEvent.BALANCING_MARKET_CYCLE,
+        ],
+    )
     def test_broadcast_notification_triggers_correct_methods_area_events(
-            event_type: Union[AreaEvent, MarketEvent], area_dispatcher):
+        event_type: Union[AreaEvent, MarketEvent], area_dispatcher
+    ):
         """Test if broadcast_notification triggers correct dispatcher methods for area events."""
         kwargs = {"market_id": area_dispatcher.area.spot_market.id}
         for child in area_dispatcher.area.children:
@@ -200,28 +234,36 @@ class TestAreaDispatcher:
         for child in area_dispatcher.area.children:
             child.dispatcher.event_listener.assert_called_once()
 
-        (area_dispatcher._broadcast_notification_to_area_and_child_agents.
-            assert_has_calls([
-                call(AvailableMarketTypes.SPOT, event_type, **kwargs),
-                call(AvailableMarketTypes.BALANCING, event_type, **kwargs),
-                call(AvailableMarketTypes.SETTLEMENT, event_type, **kwargs),
-                call(AvailableMarketTypes.FUTURE, event_type, **kwargs)]))
+        (
+            area_dispatcher._broadcast_notification_to_area_and_child_agents.assert_has_calls(
+                [
+                    call(AvailableMarketTypes.SPOT, event_type, **kwargs),
+                    call(AvailableMarketTypes.BALANCING, event_type, **kwargs),
+                    call(AvailableMarketTypes.SETTLEMENT, event_type, **kwargs),
+                    call(AvailableMarketTypes.FUTURE, event_type, **kwargs),
+                ]
+            )
+        )
 
     @staticmethod
-    @pytest.mark.parametrize("event_type, expected_market_type", [
-        [MarketEvent.OFFER, AvailableMarketTypes.SPOT],
-        [MarketEvent.BID_TRADED, AvailableMarketTypes.SPOT],
-        [MarketEvent.OFFER, AvailableMarketTypes.FUTURE],
-        [MarketEvent.BID_TRADED, AvailableMarketTypes.FUTURE],
-        [MarketEvent.OFFER, AvailableMarketTypes.SETTLEMENT],
-        [MarketEvent.BID_TRADED, AvailableMarketTypes.SETTLEMENT],
-        [MarketEvent.OFFER, AvailableMarketTypes.BALANCING],
-        [MarketEvent.BID_TRADED, AvailableMarketTypes.BALANCING],
-    ])
+    @pytest.mark.parametrize(
+        "event_type, expected_market_type",
+        [
+            [MarketEvent.OFFER, AvailableMarketTypes.SPOT],
+            [MarketEvent.BID_TRADED, AvailableMarketTypes.SPOT],
+            [MarketEvent.OFFER, AvailableMarketTypes.FUTURE],
+            [MarketEvent.BID_TRADED, AvailableMarketTypes.FUTURE],
+            [MarketEvent.OFFER, AvailableMarketTypes.SETTLEMENT],
+            [MarketEvent.BID_TRADED, AvailableMarketTypes.SETTLEMENT],
+            [MarketEvent.OFFER, AvailableMarketTypes.BALANCING],
+            [MarketEvent.BID_TRADED, AvailableMarketTypes.BALANCING],
+        ],
+    )
     def test_broadcast_notification_triggers_correct_methods_market_events(
-            event_type: Union[AreaEvent, MarketEvent],
-            expected_market_type: AvailableMarketTypes,
-            area_dispatcher):
+        event_type: Union[AreaEvent, MarketEvent],
+        expected_market_type: AvailableMarketTypes,
+        area_dispatcher,
+    ):
         """Test if broadcast_notification triggers correct dispatcher methods for market events."""
 
         market_id = None
@@ -246,13 +288,20 @@ class TestAreaDispatcher:
             child.dispatcher.event_listener.assert_called_once()
 
         if expected_market_type in [AvailableMarketTypes.BALANCING, AvailableMarketTypes.SPOT]:
-            (area_dispatcher._broadcast_notification_to_area_and_child_agents.
-                assert_has_calls(
-                    [call(AvailableMarketTypes.SPOT, event_type, **kwargs),
-                     call(AvailableMarketTypes.BALANCING, event_type, **kwargs)]))
+            (
+                area_dispatcher._broadcast_notification_to_area_and_child_agents.assert_has_calls(
+                    [
+                        call(AvailableMarketTypes.SPOT, event_type, **kwargs),
+                        call(AvailableMarketTypes.BALANCING, event_type, **kwargs),
+                    ]
+                )
+            )
         else:
-            (area_dispatcher._broadcast_notification_to_area_and_child_agents.
-                assert_called_once_with(expected_market_type, event_type, **kwargs))
+            (
+                area_dispatcher._broadcast_notification_to_area_and_child_agents.assert_called_once_with(
+                    expected_market_type, event_type, **kwargs
+                )
+            )
 
 
 def _children_reached_per_tick(houses, ticks):
@@ -290,4 +339,4 @@ def test_removing_a_pv_leaves_dispatch_order_of_another_house_unchanged(monkeypa
     reached_without_pv = _children_reached_per_tick(without_pv, ticks=30)["House 2"]
 
     assert reached_with_pv == reached_without_pv
-    assert len({tuple(reached_with_pv[i:i + 3]) for i in range(0, 90, 3)}) > 1
+    assert len({tuple(reached_with_pv[i : i + 3]) for i in range(0, 90, 3)}) > 1
