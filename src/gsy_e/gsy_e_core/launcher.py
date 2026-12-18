@@ -77,6 +77,10 @@ class Launcher:
     def _start_worker(self):
         job_environment = os.environ
         job_environment["REDIS_URL"] = REDIS_URL
+        if platform.system() == "Darwin":
+            # The rq worker forks a work horse for each job. On macOS the Objective-C runtime
+            # aborts the forked child if a system framework was being initialised at fork time.
+            job_environment.setdefault("OBJC_DISABLE_INITIALIZE_FORK_SAFETY", "YES")
         return Popen(self.command, env=job_environment)
 
 
