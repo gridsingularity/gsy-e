@@ -198,6 +198,7 @@ def test_get_aggregate_energy_return_correct_values():
     strategy = EVChargerStrategy(
         maximum_power_rating_kW=10.0,
         charging_sessions=[session1, session2, session3],
+        losses=StorageLosses(charging_loss_percent=0.1, discharging_loss_percent=0.2),
     )
 
     # When
@@ -208,14 +209,18 @@ def test_get_aggregate_energy_return_correct_values():
     # session1: 50 - (50 * 0.2) = 50 - 10 = 40 kWh remaining capacity
     # session2: 75 - (75 * 0.5) = 75 - 37.5 = 37.5 kWh remaining capacity
     # session3: 100 - (100 * 0.8) = 100 - 80 = 20 kWh remaining capacity
-    expected_buy = 40.0 + 37.5 + 20.0  # Total remaining capacity across all sessions
+    # The energy bought from the grid is the remaining capacity divided by the charging
+    # efficiency (0.9), because only that share of the bought energy is stored
+    expected_buy = (40.0 + 37.5 + 20.0) / 0.9
     assert isclose(total_energy_to_buy, expected_buy, rel_tol=1e-03)
 
     # For selling - aggregate energy above min_soc from all sessions (not limited by power yet)
     # session1: (20-10)% of 50 = 5 kWh available
     # session2: (50-20)% of 75 = 22.5 kWh available
     # session3: (80-30)% of 100 = 50 kWh available
-    expected_sell = 5.0 + 22.5 + 50.0  # Total available energy above min_soc
+    # The energy delivered to the grid is the available energy multiplied by the
+    # discharging efficiency (0.8)
+    expected_sell = (5.0 + 22.5 + 50.0) * 0.8
     assert isclose(total_energy_to_sell, expected_sell, rel_tol=1e-03)
 
 
@@ -303,15 +308,16 @@ def test_energy_distribution_for_selling_prioritizes_high_soc(area_test1):
 
     # Then - High SOC session should contribute more
     # Weights: low_soc = 30-20 = 10, high_soc = 90-20 = 70
-    # low_soc contributes: 10 * (10/80) = 1.25 kWh (removed from session)
-    # high_soc contributes: 10 * (70/80) = 8.75 kWh (removed from session)
-    # After 10% discharging loss, distribution shows what goes to market:
-    assert isclose(distribution[sessions[0].session_id], 1.25 * 0.9, rel_tol=1e-03)
-    assert isclose(distribution[sessions[1].session_id], 8.75 * 0.9, rel_tol=1e-03)
+    # low_soc delivers: 10 * (10/80) = 1.25 kWh to the market
+    # high_soc delivers: 10 * (70/80) = 8.75 kWh to the market
+    assert isclose(distribution[sessions[0].session_id], 1.25, rel_tol=1e-03)
+    assert isclose(distribution[sessions[1].session_id], 8.75, rel_tol=1e-03)
+    assert isclose(sum(distribution.values()), 10.0, rel_tol=1e-06)
 
-    # Verify sessions lost the correct amount (before loss adjustment)
-    assert isclose(initial_low_soc - sessions[0].current_energy_kWh, 1.25, rel_tol=1e-03)
-    assert isclose(initial_high_soc - sessions[1].current_energy_kWh, 8.75, rel_tol=1e-03)
+    # With 10% discharging loss, the sessions are discharged by the delivered energy divided
+    # by the discharging efficiency
+    assert isclose(initial_low_soc - sessions[0].current_energy_kWh, 1.25 / 0.9, rel_tol=1e-03)
+    assert isclose(initial_high_soc - sessions[1].current_energy_kWh, 8.75 / 0.9, rel_tol=1e-03)
 
 
 def test_non_overlapping_sessions(area_test1):
@@ -507,6 +513,83 @@ def test_charging_efficiency_applies_losses(area_test1):
     assert isclose(distribution[sessions[0].session_id], 9.5, rel_tol=1e-03)
     expected_energy = 20.0 + 9.5  # started at 20 kWh
     assert isclose(sessions[0].current_energy_kWh, expected_energy, rel_tol=1e-03)
+
+
+def _strategy_with_single_session(area, initial_soc_percent, maximum_power_rating_kW):
+    session = EVChargingSession(
+        plug_in_time=area.spot_market.time_slot,
+        duration_minutes=120,
+        initial_soc_percent=initial_soc_percent,
+        min_soc_percent=50.0,
+        battery_capacity_kWh=10.0,
+    )
+    strategy = EVChargerStrategy(
+        grid_integration=GridIntegrationType.BIDIRECTIONAL,
+        maximum_power_rating_kW=maximum_power_rating_kW,
+        charging_sessions=[session],
+        losses=StorageLosses(charging_loss_percent=0.1, discharging_loss_percent=0.2),
+    )
+    strategy.owner = area
+    strategy.area = area
+    strategy.event_activate()
+    return strategy, session
+
+
+def test_energy_to_sell_is_stored_energy_multiplied_by_discharging_efficiency(area_test1):
+    # Given - 3 kWh stored above the minimum SOC, not limited by the charger power
+    strategy, session = _strategy_with_single_session(
+        area_test1, initial_soc_percent=80.0, maximum_power_rating_kW=1000.0
+    )
+    time_slot = area_test1.spot_market.time_slot
+
+    # When
+    energy_to_sell = strategy.state.get_available_energy_to_sell_kWh(time_slot)
+    clamped_energy = strategy.state._clamp_energy_to_sell_kWh([time_slot])[time_slot]
+
+    # Then - only 3 kWh * 0.8 can be delivered to the grid
+    assert isclose(energy_to_sell, 3.0 * 0.8, rel_tol=1e-06)
+    assert isclose(clamped_energy, 3.0 * 0.8, rel_tol=1e-06)
+
+    # Selling all the offered energy discharges the EV exactly to its minimum SOC
+    strategy.state.ev_sessions_manager.distribute_sold_energy(time_slot, energy_to_sell)
+    assert isclose(session.current_energy_kWh, 5.0, rel_tol=1e-06)
+    assert isclose(strategy.state.get_available_energy_to_sell_kWh(time_slot), 0.0, abs_tol=1e-6)
+
+
+def test_energy_to_buy_is_free_capacity_divided_by_charging_efficiency(area_test1):
+    # Given - 9 kWh of free capacity, not limited by the charger power
+    strategy, session = _strategy_with_single_session(
+        area_test1, initial_soc_percent=10.0, maximum_power_rating_kW=1000.0
+    )
+    time_slot = area_test1.spot_market.time_slot
+
+    # When
+    energy_to_buy = strategy.state.get_available_energy_to_buy_kWh(time_slot)
+    strategy.state._clamp_energy_to_buy_kWh([time_slot])
+
+    # Then - 9 kWh / 0.9 have to be bought from the grid in order to store 9 kWh
+    assert isclose(energy_to_buy, 9.0 / 0.9, rel_tol=1e-06)
+    assert isclose(strategy.state.energy_to_buy_dict[time_slot], 9.0 / 0.9, rel_tol=1e-06)
+
+    # Buying all the requested energy charges the EV exactly to its capacity
+    strategy.state.offered_buy_kWh[time_slot] = energy_to_buy
+    strategy.state.check_state(time_slot)
+    strategy.state.ev_sessions_manager.distribute_bought_energy(time_slot, energy_to_buy)
+    assert isclose(session.current_energy_kWh, 10.0, rel_tol=1e-06)
+    assert isclose(strategy.state.get_available_energy_to_buy_kWh(time_slot), 0.0, abs_tol=1e-6)
+
+
+def test_charger_power_limits_the_grid_side_energy(area_test1):
+    # Given - the charger power is the binding limit for both buying and selling
+    strategy, _ = _strategy_with_single_session(
+        area_test1, initial_soc_percent=80.0, maximum_power_rating_kW=2.0
+    )
+    time_slot = area_test1.spot_market.time_slot
+    max_energy_kWh = 2.0 * area_test1.config.slot_length.total_hours()
+
+    # Then
+    assert isclose(strategy.state.get_available_energy_to_sell_kWh(time_slot), max_energy_kWh)
+    assert isclose(strategy.state.get_available_energy_to_buy_kWh(time_slot), max_energy_kWh)
 
 
 @pytest.fixture()

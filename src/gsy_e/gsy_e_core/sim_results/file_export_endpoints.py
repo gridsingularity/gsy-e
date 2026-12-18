@@ -241,7 +241,12 @@ class LeafDataExporter(BaseDataExporter):
                 return ["-", "-", "EV_NOT_CONNECTED", "-", "-", "-"]
 
             bought = market.bought_energy(self.area.name)
+            sold = market.sold_energy(self.area.name)
             total_losses = bought * state.losses.charging_loss_percent if bought > 0 else 0
+            discharging_efficiency = state.ev_sessions_manager.discharging_efficiency
+            if sold > 0 and discharging_efficiency > 0:
+                # The batteries are discharged by sold / efficiency to deliver the sold energy
+                total_losses += sold / discharging_efficiency - sold
             loss_per_session = total_losses / len(sessions_at_slot)
 
             session_ids = ""

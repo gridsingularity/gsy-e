@@ -47,7 +47,9 @@ class FutureMarketCounter(MarketCounter):
 
     def __init__(self):
         super().__init__(
-            clearing_interval_min=ConstSettings.FutureMarketSettings.FUTURE_MARKET_CLEARING_INTERVAL_MINUTES
+            clearing_interval_min=(
+                ConstSettings.FutureMarketSettings.FUTURE_MARKET_CLEARING_INTERVAL_MINUTES
+            )
         )
 
     def is_time_for_clearing(self, current_time: DateTime) -> bool:
