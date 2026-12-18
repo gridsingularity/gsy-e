@@ -19,10 +19,13 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 from dataclasses import dataclass
 import logging
 import os
+import threading
 import uuid
 from datetime import datetime
 from typing import Dict, TYPE_CHECKING, List
 
+import psycopg2
+import psycopg2.extras
 import pytz
 from gsy_framework.constants_limits import (
     GlobalConfig,
@@ -32,8 +35,6 @@ from gsy_framework.constants_limits import (
 from gsy_framework.read_user_profile import UserProfileReader, InputProfileTypes
 from gsy_framework.utils import generate_market_slot_list
 from pendulum import DateTime, instance, duration
-from pony.orm import Database, Required, db_session, select, Optional
-from pony.orm.core import Query
 
 import gsy_e.constants
 from gsy_e.gsy_e_core.util import should_read_profile_from_db
@@ -81,46 +82,19 @@ class SCMFeesRatesProfileDatapoint:
     contracted_power_kw: float
 
 
+PROFILE_TIME_SERIES_TABLE = "profile_database_profiletimeseries"
+PROFILE_CONFIGURATION_TABLE = "profile_database_profileconfiguration"
+PROFILE_INFORMATION_TABLE = "profile_database_profileinformation"
+SCM_COMMUNITY_MEMBER_PROFILES_TABLE = "profile_database_scmcommunitymemberprofiles"
+
+
 class ProfileDBConnectionHandler:
     """
-    Handles connection and interaction with the user-profiles postgres DB via pony ORM
+    Handles connection and interaction with the user-profiles postgres DB
     """
 
-    _db = Database()
-
-    class Profile_Database_ProfileTimeSeries(_db.Entity):
-        """Model for the profile timeseries data"""
-
-        profile_uuid = Required(uuid.UUID)
-        time = Required(datetime)
-        value = Required(float)
-
-    class Profile_Database_ProfileConfiguration(_db.Entity):
-        """Bridge table between ConfigurationSettings and ProfileInformation"""
-
-        config_uuid = Required(uuid.UUID)
-        area_uuid = Required(uuid.UUID)
-        profile_uuid = Required(uuid.UUID)
-
-    class Profile_Database_ProfileInformation(_db.Entity):
-        """Model for the information associated with each profile"""
-
-        profile_uuid = Required(uuid.UUID)
-        profile_type = Required(int)  # values of InputProfileTypes
-
-    class Profile_Database_SCMCommunityMemberProfiles(_db.Entity):
-        """Model for the SCM community member profile data"""
-
-        config_uuid = Required(uuid.UUID)
-        area_uuid = Required(uuid.UUID)
-        time = Required(datetime)
-        feed_in_tariff = Optional(float)
-        utility_rate = Optional(float)
-        power_fee = Optional(float)
-        power_cargo_fee = Optional(float)
-        energy_fee = Optional(float)
-        energy_cargo_fee = Optional(float)
-        contracted_power_kw = Optional(float)
+    _connection = None
+    _connection_lock = threading.Lock()
 
     def __init__(self):
         self._user_profiles: Dict[uuid.UUID, Dict[DateTime, float]] = {}
@@ -138,38 +112,69 @@ class ProfileDBConnectionHandler:
     ) -> DateTime:
         return instance(time_stamp).in_timezone("UTC")
 
+    @staticmethod
+    def _create_connection():
+        connection = psycopg2.connect(
+            user=os.environ.get("PROFILE_DB_USER", "d3a_web"),
+            password=os.environ.get("PROFILE_DB_PASSWORD", "d3a_web"),
+            host=os.environ.get("PROFILE_DB_HOST", "localhost"),
+            port=os.environ.get("PROFILE_DB_PORT", "5432"),
+            dbname=os.environ.get("PROFILE_DB_NAME", "d3a_web"),
+        )
+        connection.set_session(readonly=True, autocommit=True)
+        psycopg2.extras.register_uuid(conn_or_curs=connection)
+        return connection
+
     def connect(self):
         """Establishes a connection to the gsy_e-profiles DB
         Requires a postgres DB server running
 
         """
-        if self._db.provider is not None:
-            # DB already connected.
-            return
-        self._db.bind(
-            provider="postgres",
-            user=os.environ.get("PROFILE_DB_USER", "d3a_web"),
-            password=os.environ.get("PROFILE_DB_PASSWORD", "d3a_web"),
-            host=os.environ.get("PROFILE_DB_HOST", "localhost"),
-            port=os.environ.get("PROFILE_DB_PORT", "5432"),
-            database=os.environ.get("PROFILE_DB_NAME", "d3a_web"),
-        )
+        cls = type(self)
+        with cls._connection_lock:
+            if cls._connection is not None and not cls._connection.closed:
+                # DB already connected.
+                return
+            cls._connection = self._create_connection()
+        for table in (
+            PROFILE_TIME_SERIES_TABLE,
+            PROFILE_CONFIGURATION_TABLE,
+            PROFILE_INFORMATION_TABLE,
+            SCM_COMMUNITY_MEMBER_PROFILES_TABLE,
+        ):
+            self._fetch_all(f"SELECT * FROM {table} LIMIT 0")
 
-        self._db.generate_mapping(check_tables=True)
+    def _fetch_all(self, query: str, params=None) -> List:
+        """Run a read query and return the rows, reconnecting once if the connection dropped."""
+        cls = type(self)
+        for attempt in range(2):
+            try:
+                with cls._connection_lock:
+                    if cls._connection is None or cls._connection.closed:
+                        cls._connection = self._create_connection()
+                    with cls._connection.cursor(
+                        cursor_factory=psycopg2.extras.NamedTupleCursor
+                    ) as cursor:
+                        cursor.execute(query, params)
+                        return cursor.fetchall()
+            except (psycopg2.OperationalError, psycopg2.InterfaceError):
+                if attempt == 1:
+                    raise
+                log.warning("Lost the connection to the profiles DB, reconnecting.")
+                cls._connection = None
+        return []
 
     @property
     def _buffer_duration(self) -> duration:
         # For canary networks, the DB should be checked for new data every market slot
         return GlobalConfig.slot_length if GlobalConfig.is_canary_network() else duration(days=7)
 
-    @db_session
     def get_scm_data_profiles(self, timestamp: DateTime, config_uuid: str):
         """Retrieve the SCM-related profiles."""
-        profile_datapoints = select(
-            datapoint
-            for datapoint in self.Profile_Database_SCMCommunityMemberProfiles
-            if datapoint.config_uuid == uuid.UUID(config_uuid)
-            and datapoint.time == self._convert_pendulum_to_datetime(timestamp)
+        profile_datapoints = self._fetch_all(
+            f"SELECT * FROM {SCM_COMMUNITY_MEMBER_PROFILES_TABLE} "
+            "WHERE config_uuid = %s AND time = %s",
+            (uuid.UUID(config_uuid), self._convert_pendulum_to_datetime(timestamp)),
         )
         return {
             str(datapoint.area_uuid): SCMFeesRatesProfileDatapoint(
@@ -185,7 +190,6 @@ class ProfileDBConnectionHandler:
             for datapoint in profile_datapoints
         }
 
-    @db_session
     def get_first_data_from_profile(self, profile_uuid, current_timestamp) -> dict:
         """Performs query to database and get the first data from a profile with the specified
             profile uuid. Current timestamp is used in order to rebase the start of the profile
@@ -205,27 +209,18 @@ class ProfileDBConnectionHandler:
             profile_uuid = uuid.UUID(profile_uuid)
 
         if GlobalConfig.is_canary_network():
-            first_datapoint = (
-                select(
-                    datapoint
-                    for datapoint in self.Profile_Database_ProfileTimeSeries
-                    if datapoint.profile_uuid == profile_uuid
-                    and datapoint.time == self._convert_pendulum_to_datetime(current_timestamp)
-                )
-                .order_by(lambda d: d.time)
-                .limit(1)
+            first_datapoint = self._fetch_all(
+                f"SELECT time FROM {PROFILE_TIME_SERIES_TABLE} "
+                "WHERE profile_uuid = %s AND time = %s ORDER BY time LIMIT 1",
+                (profile_uuid, self._convert_pendulum_to_datetime(current_timestamp)),
             )
             if len(first_datapoint) == 0:
                 return {}
         else:
-            first_datapoint = (
-                select(
-                    datapoint
-                    for datapoint in self.Profile_Database_ProfileTimeSeries
-                    if datapoint.profile_uuid == profile_uuid
-                )
-                .order_by(lambda d: d.time)
-                .limit(1)
+            first_datapoint = self._fetch_all(
+                f"SELECT time FROM {PROFILE_TIME_SERIES_TABLE} "
+                "WHERE profile_uuid = %s ORDER BY time LIMIT 1",
+                (profile_uuid,),
             )
             if len(first_datapoint) == 0:
                 raise ProfileDBConnectionException(
@@ -233,14 +228,10 @@ class ProfileDBConnectionHandler:
                 )
         first_datapoint_time = first_datapoint[0].time
 
-        datapoints = list(
-            select(
-                datapoint
-                for datapoint in self.Profile_Database_ProfileTimeSeries
-                if datapoint.profile_uuid == profile_uuid
-                and datapoint.time >= first_datapoint_time
-                and datapoint.time <= first_datapoint_time + self._buffer_duration
-            )
+        datapoints = self._fetch_all(
+            f"SELECT time, value FROM {PROFILE_TIME_SERIES_TABLE} "
+            "WHERE profile_uuid = %s AND time >= %s AND time <= %s ORDER BY time",
+            (profile_uuid, first_datapoint_time, first_datapoint_time + self._buffer_duration),
         )
         diff_current_to_db_time = (
             current_timestamp
@@ -252,8 +243,7 @@ class ProfileDBConnectionHandler:
             for datapoint in datapoints
         }
 
-    @db_session
-    def _get_profiles_from_db(self, start_time: datetime, end_time: datetime) -> Query:
+    def _get_profiles_from_db(self, start_time: datetime, end_time: datetime) -> List:
         """Performs query to database and get chunks of profiles for all profiles that correspond
         to this simulation (that are buffered in self._profile_uuid_type_mapping)
 
@@ -261,26 +251,21 @@ class ProfileDBConnectionHandler:
             start_time (datetime): first timestamp of the queried profile chunks (TZ unaware)
             end_time (datetime): last timestamp of the queried profile chunks (TZ unaware)
 
-        Returns: A pony orm selection of the queried data
+        Returns: A list of the queried rows
 
         """
-        selection = select(
-            datapoint
-            for datapoint in self.Profile_Database_ProfileTimeSeries
-            if datapoint.profile_uuid in self._profile_uuids
-            and datapoint.time >= start_time
-            and datapoint.time <= end_time
+        return self._fetch_all(
+            f"SELECT profile_uuid, time, value FROM {PROFILE_TIME_SERIES_TABLE} "
+            "WHERE profile_uuid = ANY(%s::uuid[]) AND time >= %s AND time <= %s",
+            (list(self._profile_uuids), start_time, end_time),
         )
-        return selection
 
-    @db_session
     def _get_profile_uuids_from_db(self):
-        profile_selection = select(
-            datapoint.profile_uuid
-            for datapoint in self.Profile_Database_ProfileConfiguration
-            if datapoint.config_uuid == uuid.UUID(gsy_e.constants.CONFIGURATION_ID)
+        rows = self._fetch_all(
+            f"SELECT profile_uuid FROM {PROFILE_CONFIGURATION_TABLE} WHERE config_uuid = %s",
+            (uuid.UUID(gsy_e.constants.CONFIGURATION_ID),),
         )
-        return list(profile_selection)
+        return [row.profile_uuid for row in rows]
 
     def _buffer_profile_uuid_list(self, uuids_used_in_setup: List) -> None:
         """Buffers list of the profile_uuids that correspond to this simulation into
@@ -294,17 +279,24 @@ class ProfileDBConnectionHandler:
                 )
         self._profile_uuids = list(uuids_used_in_setup)
 
-    @db_session
     def buffer_profile_types(self):
         """
         Buffers profile types for the profiles of this simulation.
         """
         db_profile_uuids = self._get_profile_uuids_from_db()
+        rows = self._fetch_all(
+            f"SELECT profile_uuid, profile_type FROM {PROFILE_INFORMATION_TABLE} "
+            "WHERE profile_uuid = ANY(%s::uuid[])",
+            (db_profile_uuids,),
+        )
+        profile_types = {row.profile_uuid: row.profile_type for row in rows}
         for profile_uuid in db_profile_uuids:
-            datapoint = self.Profile_Database_ProfileInformation.get(profile_uuid=profile_uuid)
-            self._profile_types[profile_uuid] = InputProfileTypes(datapoint.profile_type)
+            if profile_uuid not in profile_types:
+                raise ProfileDBConnectionException(
+                    f"Did not find the profile information of profile {profile_uuid} in DB."
+                )
+            self._profile_types[profile_uuid] = InputProfileTypes(profile_types[profile_uuid])
 
-    @db_session
     def _buffer_all_profiles(self, current_timestamp: DateTime):
         """Loops over all profile uuids used in the setup and
         reads a new chunk of data from the DB

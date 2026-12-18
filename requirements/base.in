@@ -5,7 +5,7 @@ click
 click-default-group
 colorlog==4.7.2
 numpy
-pendulum==3.0.0
+pendulum==3.3.0
 plotly
 python-rex
 redis
@@ -13,9 +13,8 @@ rq
 pytz
 sortedcontainers
 sympy
-pony
-psycopg2==2.9.10
-psycopg2-binary==2.9.10
+psycopg2==2.9.13
+psycopg2-binary==2.9.13
 fastapi
 httpx
 uvicorn[standard]
