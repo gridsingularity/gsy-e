@@ -248,3 +248,38 @@ p{
   text-align: center;
   font-weight: bold;
 }
+
+/* Adjustments for the Zensical theme, to keep the look of the previous theme */
+.md-header {
+    color: var(--md-default-fg-color);
+}
+
+.md-typeset a {
+    text-decoration: none;
+}
+
+.md-typeset h1 {
+    font-weight: 300;
+    color: var(--md-default-fg-color--light);
+}
+
+.md-sidebar .md-nav__link.md-nav__link--active {
+    color: #FC1355;
+    background-color: transparent;
+}
+
+.md-typeset figure {
+    align-items: flex-start;
+    margin-left: 40px;
+    text-align: left;
+}
+
+.md-typeset figure img {
+    margin-left: 0;
+}
+
+.md-typeset figcaption {
+    font-style: normal;
+    text-align: left;
+    margin-left: 0;
+}

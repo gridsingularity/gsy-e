@@ -138,6 +138,8 @@ theme:
   font: false
   favicon: 'img/Profile.png'
   logo: 'img/Profile.png'
+  features:
+    - navigation.footer
 
 
 # Extra css for further customization
