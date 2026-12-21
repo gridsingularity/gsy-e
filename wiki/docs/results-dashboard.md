@@ -2,6 +2,8 @@
 title: Results Dashboard (Key Performance Indicators)
 ---
 
+# Results Dashboard (Key Performance Indicators)
+
 The Results Dashboard illustrates the key performance indicators of a simulated local energy market (LEM or energy community). It updates while the simulation is running and the final outcomes are stored for up to 90 days or until the user decides to delete or to rerun the simulation.
 
 The following results (key performance indicators) are currently available for the LEM simulations in Grid Singularity’s user interface Singularity Map:
