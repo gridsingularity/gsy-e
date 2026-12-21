@@ -134,22 +134,21 @@ theme:
   palette:
     primary: 'white'
     accent: 'teal'
-  font:
-    text: 'PT Sans'
-    code: 'Ubuntu Mono'
+  # Fonts are self-hosted in docs/fonts, see stylesheets/fonts.css
+  font: false
   favicon: 'img/Profile.png'
   logo: 'img/Profile.png'
 
 
 # Extra css for further customization
 extra_css:
+  - 'stylesheets/fonts.css'
   - 'stylesheets/extra.css'
 
+# MathJax is self-hosted, no scripts are loaded from third-party servers
 extra_javascript:
-  - https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.0/MathJax.js?config=TeX-AMS-MML_HTMLorMML
-  - https://research.web3.foundation/en/latest/mathjax-config.js
   - javascripts/mathjax.js
-  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+  - javascripts/vendor/mathjax-3.2.2/tex-chtml.js
 
 # Repository that houses the source code for this site. This
 # is needed to render the nice GH link on the top right.
