@@ -1,0 +1,92 @@
+name: gsy-e-wiki
+
+# Builds the public documentation (wiki/) with Zensical.
+# Deploying to the gh-pages branch is manual for now (Actions > gsy-e-wiki > Run workflow on master).
+
+on:
+  pull_request:
+    paths:
+      - "wiki/**"
+      - ".github/workflows/wiki.yaml"
+  push:
+    branches:
+      - master
+    paths:
+      - "wiki/**"
+      - ".github/workflows/wiki.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gsy-e-wiki-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wiki
+    steps:
+      # Actions are pinned to commit SHAs so a moved tag cannot change what runs here
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install --require-hashes --no-deps -r requirements.txt
+
+      - name: Build
+        run: zensical build -f mkdocs.yml --clean
+
+      - name: Check that no third-party scripts or stylesheets are loaded
+        run: |
+          if grep -rEl '<(script|link)[^>]+(src|href)="https?://' site --include='*.html' \
+              | xargs -r grep -hoE '<(script|link)[^>]+(src|href)="https?://[^"]+' \
+              | grep -v 'rel="canonical"' | grep -v 'https://gridsingularity.github.io/gsy-e/'; then
+            echo "Found scripts or stylesheets loaded from third-party servers"
+            exit 1
+          fi
+
+      - name: Upload site
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wiki-site
+          path: wiki/site
+          retention-days: 1
+
+  deploy:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+
+      - name: Download site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wiki-site
+          path: ${{ runner.temp }}/site
+
+      - name: Publish to gh-pages
+        run: |
+          git rm -rq --ignore-unmatch .
+          cp -R "${RUNNER_TEMP}/site/." .
+          touch .nojekyll
+          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Deployed ${GITHUB_SHA} with Zensical" || echo "No changes to deploy"
+          git push origin gh-pages
