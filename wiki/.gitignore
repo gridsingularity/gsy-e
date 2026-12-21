@@ -10,3 +10,5 @@ site
 node_modules
 
 report
+# Local Python virtual environment
+.venv
