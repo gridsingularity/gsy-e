@@ -128,10 +128,8 @@ nav:
 
 
 
-# Configuration for the Material theme
+# Theme configuration
 theme:
-  name: null
-  custom_dir: 'mkdocs-material/material'
   language: 'en'
   palette:
     primary: 'white'
@@ -141,8 +139,6 @@ theme:
     code: 'Ubuntu Mono'
   favicon: 'img/Profile.png'
   logo: 'img/Profile.png'
-  feature:
-    tabs: false
 
 
 # Extra css for further customization
@@ -163,20 +159,14 @@ repo_url: 'https://github.com/gridsingularity/gsy-e/wiki'
 # Social links
 extra:
   social:
-    - type: 'github'
-      size: 'lg'
+    - icon: fontawesome/brands/github
       link: 'https://github.com/gridsingularity'
-    - type: 'twitter'
-      size: 'lg'
+    - icon: fontawesome/brands/x-twitter
       link: 'https://twitter.com/gridsingularity'
-    - type: 'linkedin'
-      size: 'lg'
+    - icon: fontawesome/brands/linkedin
       link: 'https://www.linkedin.com/company/grid-singularity'
-    - type: 'slack'
-      size: 'lg'
+    - icon: fontawesome/brands/slack
       link: 'https://join.slack.com/t/gsycommunity/shared_invite/zt-dpfxe2gk-hKFccsrr68g982odCJlrIg'
-footer:
-  logo: 'img/New_Logo2.0.png'
 
 markdown_extensions:
     - admonition
@@ -193,12 +183,12 @@ markdown_extensions:
 plugins:
     - search:
         lang: en
-    - exclude-search:
-        exclude:
-          - canary-network.md
     - redirects:
         redirect_maps:
             # When trying to reach the root page, redirect to the documentation page
             'index.md': 'https://gridsingularity.github.io/gsy-e/documentation/'
             'blockchain-installation.md': 'gsy-node.md'
             'two-sided-pay-as-bid.md': 'https://gridsingularity.github.io/gsy-e/market-types/#two-sided-pay-as-bid-market'
+
+exclude_docs: |
+  blockchain-installation.md

@@ -1,5 +1,1 @@
-mkdocs-redirects==1.2.2
-mkdocs==1.6.1
-pymdown-extensions==10.21.3
-markdown==3.10.2
-mkdocs-exclude-search==0.6.6
+zensical==0.1.7
