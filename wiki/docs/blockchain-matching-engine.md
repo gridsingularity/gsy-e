@@ -69,7 +69,7 @@ The bid-offer matches calculated by the Matching Engine are transmitted to the G
 
 It is important to note that the Matching API is asynchronous towards the exchange, meaning that [it can request bids and offers](matching-api-commands.md){target=_blank} and submit matches to GSY Node  at any time, as long as the [market slot](matching-api-walkthrough.md){target=_blank} of the matches is open for trading.
 
-_The GSY Matching API code is currently available in Python, as well as in Rust for the [GSY DEX Matching API](blockchain-matching-engine.md#gsy-dex-matching-api){target=_blank} implementation._
+*The GSY Matching API code is currently available in Python, as well as in Rust for the [GSY DEX Matching API](blockchain-matching-engine.md#gsy-dex-matching-api){target=_blank} implementation.*
 
 
 ### GSY DEX Matching Engine / GSY Off-Chain Storage Communication
