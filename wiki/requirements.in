@@ -1,0 +1,4 @@
+# Direct dependencies of the wiki build.
+# Regenerate requirements.txt with:
+#   uv pip compile --universal --generate-hashes --python-version 3.13 requirements.in -o requirements.txt
+zensical==0.1.7

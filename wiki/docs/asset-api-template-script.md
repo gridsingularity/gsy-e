@@ -115,7 +115,7 @@ For simulations run in the backend, a similar script is available [here](https:/
 ## Implement trading strategies
 One of the main functionalities provided by the Asset API is to implement customized trading strategies. The Asset API script stores energy assets information such as the energy requirements for the [loads](consumption.md), the energy available for the [PVs](solar-panels.md) and the State of Charge for the [storage](battery.md). This information when aggregated could be valuable when designing a smarter trading strategy. A template script can be found [here](https://github.com/gridsingularity/gsy-e-sdk/blob/master/gsy_e_sdk/setups/asset_api_scripts/rest_basic_strategies.py).
 
-At the beginning of the _[on_market_slot](asset-api-events.md#each-new-market-slot)_ event, the script generates the trading strategies (in the _build_strategies_ function). The [Market Maker](assets-installation.md#market-maker) price and the Feed-in Tariff values are required to set the pricing boundaries for the trading strategy.
+At the beginning of the _[on_market_slot](asset-api-events.md#each-new-market-slot)_ event, the script generates the trading strategies (in the _build_strategies_ function). The [Market Maker](assets-installation.md#market-maker-utility-pricing) price and the Feed-in Tariff values are required to set the pricing boundaries for the trading strategy.
 
 ```python
 fit_rate = market_info["feed_in_tariff_rate"]
