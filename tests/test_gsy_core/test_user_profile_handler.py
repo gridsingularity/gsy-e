@@ -1,8 +1,10 @@
 import uuid
-from unittest.mock import Mock, MagicMock
+from unittest.mock import Mock, MagicMock, patch
 
 import pytest
-from pendulum import today
+from gsy_framework.constants_limits import ConstSettings, GlobalConfig
+from gsy_framework.enums import SpotMarketTypeEnum
+from pendulum import datetime, duration, today
 from pony.orm import Database
 
 import gsy_e.constants
@@ -66,3 +68,86 @@ class TestProfileDBConnectionHandler:
         self.profiles_handler.update_time_and_buffer_profiles(
             CUSTOM_DATETIME, area_tree)
         assert set(self.profiles_handler.db._profile_uuids) == {LOAD_UUID, PV_UUID}
+
+
+class TestScmDataProfiles:
+    """Test how the SCM tariff and fee profiles are read by the ProfilesHandler."""
+
+    START = datetime(2026, 1, 1)
+
+    def setup_method(self):
+        # pylint: disable=attribute-defined-outside-init
+        self._market_type = ConstSettings.MASettings.MARKET_TYPE
+        ConstSettings.MASettings.MARKET_TYPE = SpotMarketTypeEnum.COEFFICIENTS.value
+        gsy_e.constants.CONFIGURATION_ID = str(uuid.uuid4())
+        self.handler = ProfilesHandler()
+        self.handler.db = MagicMock(spec=ProfileDBConnectionHandler)
+        self.area = MagicMock(strategy=None, children=[])
+
+    def teardown_method(self):
+        ConstSettings.MASettings.MARKET_TYPE = self._market_type
+        gsy_e.constants.CONFIGURATION_ID = ""
+
+    def _update(self, timestamp, is_canary_network=False):
+        with patch.object(GlobalConfig, "is_canary_network", return_value=is_canary_network):
+            self.handler.update_time_and_buffer_profiles(timestamp, self.area)
+
+    def test_simulation_returns_the_profiles_of_the_current_slot(self):
+        next_slot = self.START + duration(hours=1)
+        self.handler.db.get_scm_data_profiles_for_period.return_value = {
+            self.START: {"home": "first"},
+            next_slot: {"home": "second"},
+        }
+
+        self._update(self.START)
+        assert self.handler.current_scm_profiles == {"home": "first"}
+        self._update(next_slot)
+        assert self.handler.current_scm_profiles == {"home": "second"}
+        self._update(next_slot + duration(hours=1))
+        assert self.handler.current_scm_profiles == {}
+
+    def test_simulation_reads_the_db_once_per_buffer_duration(self):
+        self.handler.db.get_scm_data_profiles_for_period.return_value = {}
+        period = self.handler.SCM_PROFILES_BUFFER_DURATION
+
+        for hour in range(int(period.total_hours()) + 1):
+            self._update(self.START + duration(hours=hour))
+
+        calls = self.handler.db.get_scm_data_profiles_for_period.call_args_list
+        assert [call.args[:2] for call in calls] == [
+            (self.START, self.START + period),
+            (self.START + period, self.START + period + period),
+        ]
+
+    def test_canary_network_reads_the_db_on_every_slot(self):
+        self.handler.db.get_scm_data_profiles.return_value = {"home": "live"}
+
+        self._update(self.START, is_canary_network=True)
+        self._update(self.START, is_canary_network=True)
+
+        assert self.handler.current_scm_profiles == {"home": "live"}
+        assert self.handler.db.get_scm_data_profiles.call_count == 2
+        self.handler.db.get_scm_data_profiles_for_period.assert_not_called()
+
+    def test_profiles_are_not_read_for_non_scm_simulations(self):
+        ConstSettings.MASettings.MARKET_TYPE = SpotMarketTypeEnum.ONE_SIDED.value
+
+        self._update(self.START)
+
+        assert self.handler.current_scm_profiles == {}
+        self.handler.db.get_scm_data_profiles_for_period.assert_not_called()
+
+    def test_activate_clears_the_buffer_of_the_previous_simulation(self):
+        self.handler.db.get_scm_data_profiles_for_period.return_value = {
+            self.START: {"home": "old"}
+        }
+        self._update(self.START)
+
+        self.handler.activate()
+        assert self.handler.current_scm_profiles == {}
+        self.handler.db.get_scm_data_profiles_for_period.return_value = {
+            self.START: {"home": "new"}
+        }
+        self._update(self.START)
+
+        assert self.handler.current_scm_profiles == {"home": "new"}
