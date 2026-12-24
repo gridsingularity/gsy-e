@@ -79,6 +79,7 @@ class SCMFeesRatesProfileDatapoint:
     energy_fee: float
     energy_cargo_fee: float
     contracted_power_kw: float
+    grid_export_fee: float | None = None
 
 
 class ProfileDBConnectionHandler:
@@ -121,6 +122,7 @@ class ProfileDBConnectionHandler:
         energy_fee = Optional(float)
         energy_cargo_fee = Optional(float)
         contracted_power_kw = Optional(float)
+        grid_export_fee = Optional(float)
 
     def __init__(self):
         self._user_profiles: Dict[uuid.UUID, Dict[DateTime, float]] = {}
@@ -173,6 +175,7 @@ class ProfileDBConnectionHandler:
             energy_fee=datapoint.energy_fee,
             energy_cargo_fee=datapoint.energy_cargo_fee,
             contracted_power_kw=datapoint.contracted_power_kw,
+            grid_export_fee=datapoint.grid_export_fee,
         )
 
     @db_session

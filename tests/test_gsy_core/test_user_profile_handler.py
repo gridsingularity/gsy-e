@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import asdict, fields
 from unittest.mock import Mock, MagicMock, patch
 
 import pytest
@@ -10,7 +11,8 @@ from pony.orm import Database
 import gsy_e.constants
 import gsy_e.gsy_e_core.user_profile_handler
 from gsy_e.gsy_e_core.user_profile_handler import (ProfilesHandler, ProfileDBConnectionHandler,
-                                                   ProfileDBConnectionException)
+                                                   ProfileDBConnectionException,
+                                                   SCMFeesRatesProfileDatapoint)
 from gsy_e.models.area import Area
 from gsy_e.models.strategy.predefined_load import DefinedLoadStrategy
 from gsy_e.models.strategy.predefined_pv import PVUserProfileStrategy
@@ -151,3 +153,12 @@ class TestScmDataProfiles:
         self._update(self.START)
 
         assert self.handler.current_scm_profiles == {"home": "new"}
+
+    def test_all_values_of_the_datapoint_are_read(self):
+        # pylint: disable=protected-access
+        names = [field.name for field in fields(SCMFeesRatesProfileDatapoint)]
+        values = {name: index for index, name in enumerate(names)}
+
+        datapoint = ProfileDBConnectionHandler._create_scm_datapoint(Mock(**values))
+
+        assert asdict(datapoint) == values
