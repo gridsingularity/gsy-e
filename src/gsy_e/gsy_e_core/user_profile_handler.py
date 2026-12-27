@@ -79,6 +79,7 @@ class SCMFeesRatesProfileDatapoint:
     energy_fee: float
     energy_cargo_fee: float
     contracted_power_kw: float
+    grid_export_fee: float | None = None
 
 
 class ProfileDBConnectionHandler:
@@ -121,6 +122,7 @@ class ProfileDBConnectionHandler:
         energy_fee = Optional(float)
         energy_cargo_fee = Optional(float)
         contracted_power_kw = Optional(float)
+        grid_export_fee = Optional(float)
 
     def __init__(self):
         self._user_profiles: Dict[uuid.UUID, Dict[DateTime, float]] = {}
@@ -162,6 +164,20 @@ class ProfileDBConnectionHandler:
         # For canary networks, the DB should be checked for new data every market slot
         return GlobalConfig.slot_length if GlobalConfig.is_canary_network() else duration(days=7)
 
+    @staticmethod
+    def _create_scm_datapoint(datapoint) -> SCMFeesRatesProfileDatapoint:
+        return SCMFeesRatesProfileDatapoint(
+            area_uuid=datapoint.area_uuid,
+            feed_in_tariff=datapoint.feed_in_tariff,
+            utility_rate=datapoint.utility_rate,
+            power_fee=datapoint.power_fee,
+            power_cargo_fee=datapoint.power_cargo_fee,
+            energy_fee=datapoint.energy_fee,
+            energy_cargo_fee=datapoint.energy_cargo_fee,
+            contracted_power_kw=datapoint.contracted_power_kw,
+            grid_export_fee=datapoint.grid_export_fee,
+        )
+
     @db_session
     def get_scm_data_profiles(self, timestamp: DateTime, config_uuid: str):
         """Retrieve the SCM-related profiles."""
@@ -172,18 +188,31 @@ class ProfileDBConnectionHandler:
             and datapoint.time == self._convert_pendulum_to_datetime(timestamp)
         )
         return {
-            str(datapoint.area_uuid): SCMFeesRatesProfileDatapoint(
-                area_uuid=datapoint.area_uuid,
-                feed_in_tariff=datapoint.feed_in_tariff,
-                utility_rate=datapoint.utility_rate,
-                power_fee=datapoint.power_fee,
-                power_cargo_fee=datapoint.power_cargo_fee,
-                energy_fee=datapoint.energy_fee,
-                energy_cargo_fee=datapoint.energy_cargo_fee,
-                contracted_power_kw=datapoint.contracted_power_kw,
-            )
+            str(datapoint.area_uuid): self._create_scm_datapoint(datapoint)
             for datapoint in profile_datapoints
         }
+
+    @db_session
+    def get_scm_data_profiles_for_period(
+        self, start_time: DateTime, end_time: DateTime, config_uuid: str
+    ) -> Dict[DateTime, Dict[str, SCMFeesRatesProfileDatapoint]]:
+        """Retrieve the SCM-related profiles from start_time until end_time (exclusive)."""
+        profile_datapoints = select(
+            datapoint
+            for datapoint in self.Profile_Database_SCMCommunityMemberProfiles
+            if datapoint.config_uuid == uuid.UUID(config_uuid)
+            and datapoint.time >= self._convert_pendulum_to_datetime(start_time)
+            and datapoint.time < self._convert_pendulum_to_datetime(end_time)
+        )
+        profiles = {}
+        for datapoint in profile_datapoints:
+            time_slot = self._strip_timezone_and_create_pendulum_instance_from_datetime(
+                datapoint.time
+            )
+            profiles.setdefault(time_slot, {})[str(datapoint.area_uuid)] = (
+                self._create_scm_datapoint(datapoint)
+            )
+        return profiles
 
     @db_session
     def get_first_data_from_profile(self, profile_uuid, current_timestamp) -> dict:
@@ -416,17 +445,24 @@ class ProfilesHandler:
     Handles profiles rotation of all profiles (stored in DB and in memory)
     """
 
+    SCM_PROFILES_BUFFER_DURATION = duration(days=7)
+
     def __init__(self):
         self.db = None
         self._current_timestamp = GlobalConfig.start_date
         self._start_date = GlobalConfig.start_date
         self._duration = GlobalConfig.sim_duration
         self._scm_data_profiles = {}
+        self._scm_profiles_buffer = {}
+        self._scm_buffer_start = None
 
     def activate(self):
         """Connect to DB, update current timestamp and get the first chunk of data from the DB"""
         self._connect_to_db()
         self._update_current_time(GlobalConfig.start_date)
+        self._scm_data_profiles = {}
+        self._scm_profiles_buffer = {}
+        self._scm_buffer_start = None
         if self.db:
             self.db.buffer_profile_types()
 
@@ -446,8 +482,8 @@ class ProfilesHandler:
     @property
     def current_scm_profiles(self) -> Dict[str, SCMFeesRatesProfileDatapoint]:
         """
-        Get SCM profiles for all areas for current timestamp. Return empty dict for simulations
-        and non-SCM Canary Networks.
+        Get SCM profiles for all areas for current timestamp. Return empty dict for non-SCM
+        simulations and Canary Networks.
         """
         return self._scm_data_profiles
 
@@ -462,10 +498,33 @@ class ProfilesHandler:
             # pylint: disable=import-outside-toplevel
             from gsy_e.models.strategy.utils import is_scm_simulation
 
-            if is_scm_simulation() and GlobalConfig.is_canary_network():
-                self._scm_data_profiles = self.db.get_scm_data_profiles(
-                    timestamp, gsy_e.constants.CONFIGURATION_ID
-                )
+            if is_scm_simulation():
+                self._update_scm_data_profiles(timestamp)
+
+    def _update_scm_data_profiles(self, timestamp: DateTime) -> None:
+        if GlobalConfig.is_canary_network():
+            # New data can arrive at any time, therefore the DB is read on every market slot.
+            self._scm_data_profiles = self.db.get_scm_data_profiles(
+                timestamp, gsy_e.constants.CONFIGURATION_ID
+            )
+            return
+
+        if not self._is_in_scm_profiles_buffer(timestamp):
+            self._scm_profiles_buffer = self.db.get_scm_data_profiles_for_period(
+                timestamp,
+                timestamp + self.SCM_PROFILES_BUFFER_DURATION,
+                gsy_e.constants.CONFIGURATION_ID,
+            )
+            self._scm_buffer_start = timestamp
+        self._scm_data_profiles = self._scm_profiles_buffer.get(timestamp, {})
+
+    def _is_in_scm_profiles_buffer(self, timestamp: DateTime) -> bool:
+        return (
+            self._scm_buffer_start is not None
+            and self._scm_buffer_start
+            <= timestamp
+            < self._scm_buffer_start + self.SCM_PROFILES_BUFFER_DURATION
+        )
 
     def read_new_datapoints_from_buffer_or_rotate_profile(
         self, profile, profile_uuid, profile_type
