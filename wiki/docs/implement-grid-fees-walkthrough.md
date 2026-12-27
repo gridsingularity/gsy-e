@@ -25,8 +25,8 @@ pip install openpyxl
 ```
 
 1. For connecting to a specific Collaboration/Canary Network, the owner/Exchange Operator has to invite and grant access as Grid operator in the Registry panel:
-   <figure markdown>
-     ![alt_text](img/set_user_roles_colab.png){:style="height:340px;width:300px";text-align:center}
-   </figure>
+
+    ![alt_text](img/set_user_roles_colab.png){: style="height:340px;width:300px"}
+
 2. Edit the [Grid Operator SDK Script template](https://github.com/gridsingularity/gsy-e-sdk/blob/master/gsy_e_sdk/setups/grid_operator_api_scripts/rest_grid_fees.py){target=_blank} to experiment with different grid fee models and launch it.
 3. Run the Collaboration or notify the [exchange operator](collaboration.md#exchange-operator) that you are ready.

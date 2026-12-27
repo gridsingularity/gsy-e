@@ -66,7 +66,7 @@ When the matching engine client sends trades recommendations, this function is t
 def on_area_map_response(self, data):
 ```
 
-This method is triggered once at the beginning of the simulation and it is used to build the list of market IDs from which the user wants to request bids and offers from through the [request_offers_bids](matching-api-commands.md#requestoffersbids) command.
+This method is triggered once at the beginning of the simulation and it is used to build the list of market IDs from which the user wants to request bids and offers from through the [request_offers_bids](matching-api-commands.md#request_offers_bids) command.
 
 ### On event or response
 

@@ -1,3 +1,8 @@
+---
+search:
+  exclude: true
+---
+
 The Grid Singularity Canary Test Network (CN) is the first peer-to-peer energy exchange with **live energy asset** data and **real-time trading**. At the current stage, CN acts as a uni-directional bridge between the **physical** and **digital** world, reading real consumption and generation data from real energy assets in real-time, while simulating trading with the grid’s digital twins. Flexible assets’ digital twins such as storage are **unbundled** from their physical ones, to simulate the benefits of Local Energy Markets without real world energy and financial transactions.
 
 All energy trades in the GSy Canary Test Network are simulated, meaning that no real-world financial or energy transaction occurs and flexible assets such as batteries may physically charge or discharge at different times than their simulated behaviour in the Canary Network.
