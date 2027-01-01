@@ -19,4 +19,4 @@ fastapi
 httpx
 uvicorn[standard]
 
--e git+https://github.com/gridsingularity/gsy-framework@master#egg=gsy_framework
+-e git+https://github.com/gridsingularity/gsy-framework@feature/GSYE-939#egg=gsy_framework
