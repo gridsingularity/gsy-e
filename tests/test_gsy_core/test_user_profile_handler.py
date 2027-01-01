@@ -1,9 +1,8 @@
 import uuid
-from unittest.mock import Mock, MagicMock
+from unittest.mock import Mock
 
 import pytest
 from pendulum import today
-from pony.orm import Database
 
 import gsy_e.constants
 import gsy_e.gsy_e_core.user_profile_handler
@@ -40,7 +39,7 @@ class TestProfileDBConnectionHandler:
     def setup_method(self):
         self.profiles_handler = ProfilesHandler()
         profile_db = ProfileDBConnectionHandler()
-        profile_db._db = MagicMock(autospec=Database)
+        profile_db._fetch_all = Mock(return_value=[])
         self.profiles_handler.db = profile_db
 
     def test_update_time_and_buffer_profiles_returns_error_for_missing_profiles(

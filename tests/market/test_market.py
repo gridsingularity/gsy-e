@@ -724,8 +724,11 @@ class MarketStateMachine(RuleBasedStateMachine):
     @precondition(lambda self: self.market.trades)
     @rule()
     def check_avg_trade_price(self):
-        price = sum(t.trade_price for t in self.market.trades)
-        energy = sum(t.traded_energy for t in self.market.trades)
+        # Accumulate one by one like the market does, sum() is compensated since Python 3.12.
+        price = energy = 0
+        for t in self.market.trades:
+            price += t.trade_price
+            energy += t.traded_energy
         assert self.market.avg_trade_price == round(price / energy, 4)
 
     @precondition(lambda self: self.market.traded_energy)
